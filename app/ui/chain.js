@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { reasons } from "./policy.js";
 import { reachable } from "./recovery.js";
 
@@ -49,17 +50,17 @@ export async function enableChain(io, settings, entry, exit) {
     !previous.running ||
     previous.mode === "direct"
   )
-    throw Error("请先选择可用的手动代理组");
+    throw Error(t("请先选择可用的手动代理组"));
   for (const hop of [entry, exit]) {
     if (
       !hop?.name ||
       !previous.profiles.some((p) => p.id === hop.id) ||
       !candidates([hop.name], settings, hop.id).length
     )
-      throw Error("请选择未屏蔽的入口和出口");
+      throw Error(t("请选择未屏蔽的入口和出口"));
   }
   if (entry.id === exit.id && entry.name === exit.name)
-    throw Error("请选择两个不同的节点");
+    throw Error(t("请选择两个不同的节点"));
   const tag = "NS-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
   const links = [
     active,
@@ -72,7 +73,7 @@ export async function enableChain(io, settings, entry, exit) {
     current,
   ];
   const target = tag + "-out";
-  await io.act("chain", { links }, "正在配置链式代理");
+  await io.act("chain", { links }, t("正在配置链式代理"));
   try {
     await io.act("state");
     if (
@@ -80,10 +81,10 @@ export async function enableChain(io, settings, entry, exit) {
       io.current().chain?.tag !== tag ||
       io.current().group !== group
     )
-      throw Error("订阅或代理组已改变");
+      throw Error(t("订阅或代理组已改变"));
     await io.act("node", { group, name: target });
     await io.act("state");
-    if (!usingChain(io.current())) throw Error("出口节点未选中");
+    if (!usingChain(io.current())) throw Error(t("出口节点未选中"));
     const samples = await io.check();
     const block = samples.find((r) => r.route?.includes(target) && r.block);
     if (block) throw Error(block.block);
@@ -92,30 +93,30 @@ export async function enableChain(io, settings, entry, exit) {
       const [result] = await io.act(
         "measure",
         { names: [target] },
-        "正在验证链路",
+        t("正在验证链路"),
       );
-      if (!result?.ms) throw Error("链路未响应");
+      if (!result?.ms) throw Error(t("链路未响应"));
     }
     return samples;
   } catch (error) {
     try {
-      await io.act("chain", { links: savedChain || [] }, "正在撤销链式代理");
+      await io.act("chain", { links: savedChain || [] }, t("正在撤销链式代理"));
       await io.act("state");
       if (io.current().active === active && io.current().group === group) {
         await io.act("node", { group, name: current });
         await io.check().catch(() => {});
       }
     } catch {
-      throw Error("链路设置未能还原，请检查当前订阅和节点");
+      throw Error(t("链路设置未能还原，请检查当前订阅和节点"));
     }
-    throw Error(error.message + "，已撤销链式代理");
+    throw Error(error.message + t("，已撤销链式代理"));
   }
 }
 
 export async function disableChain(io) {
   const { chain, active } = io.current();
   if (!chain) return;
-  await io.act("chain", { links: [] }, "正在关闭链式代理");
+  await io.act("chain", { links: [] }, t("正在关闭链式代理"));
   await io.act("state");
   const restored = io.current();
   if (

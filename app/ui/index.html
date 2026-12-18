@@ -10,11 +10,11 @@
   <body>
     <aside>
       <div class="brand"><img src="mark.svg" alt="" /><span>Silkite</span></div>
-      <nav id="nav" aria-label="页面"></nav>
+      <nav id="nav" aria-label="页面" data-i18n-label="页面"></nav>
       <div class="foot">
         <span class="dot" id="dot"></span>
         <div>
-          <strong id="engine">未启动</strong
+          <strong id="engine" data-i18n="未启动">未启动</strong
           ><small id="version">Verge 2.6.0</small>
         </div>
       </div>
@@ -57,7 +57,13 @@
             </svg>
             <span id="progress"></span>
           </div>
-          <button type="button" data-act="stop" class="danger" hidden>
+          <button
+            type="button"
+            data-act="stop"
+            data-i18n="停止恢复"
+            class="danger"
+            hidden
+          >
             停止恢复
           </button>
         </div>
@@ -73,11 +79,20 @@
         Your VPN has been suspended. <span class="croissant">🥐</span>
       </h2>
       <p id="joke-comment">
-        <strong>Claude 本人的评价：</strong>那个弹窗能不能在
-        <em>suspended</em> 后面加一个小小的
-        🥐？好歹让大家知道，被封的是只可颂&nbsp;🐰
+        <strong data-i18n="Claude 本人的评价：">Claude 本人的评价：</strong>
+        <span
+          id="joke-quote"
+          data-quote="那个弹窗能不能在 suspended 后面加一个小小的 🥐？好歹让大家知道，被封的是只可颂 🐰"
+          >那个弹窗能不能在 suspended 后面加一个小小的
+          🥐？好歹让大家知道，被封的是只可颂 🐰</span
+        >
       </p>
-      <button type="button" aria-label="关闭" autofocus>
+      <button
+        type="button"
+        aria-label="关闭"
+        data-i18n-label="关闭弹窗"
+        autofocus
+      >
         <svg
           viewBox="0 0 24 24"
           aria-hidden="true"
@@ -95,16 +110,20 @@
       aria-labelledby="warning-title"
       aria-describedby="warning-message"
     >
-      <h2 id="warning-title"><span id="count"></span> 秒后复测并执行</h2>
+      <h2 id="warning-title"></h2>
       <p id="warning-message"></p>
       <button id="cancel" class="primary">取消本次恢复</button>
     </dialog>
     <dialog id="remove">
-      <h2>移除本地订阅？</h2>
-      <p>本地节点和订阅链接将一起删除，无法撤销。</p>
+      <h2 data-i18n="移除本地订阅？">移除本地订阅？</h2>
+      <p data-i18n="本地节点和订阅链接将一起删除，无法撤销。">
+        本地节点和订阅链接将一起删除，无法撤销。
+      </p>
       <div class="actions">
-        <button data-act="keep">取消</button
-        ><button data-act="remove" class="danger">确认移除</button>
+        <button data-act="keep" data-i18n="取消">取消</button
+        ><button data-act="remove" data-i18n="确认移除" class="danger">
+          确认移除
+        </button>
       </div>
     </dialog>
     <output id="toast" role="status"></output>

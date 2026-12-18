@@ -1,3 +1,4 @@
+import { languages, locale, setLanguage, t } from "./i18n.js";
 import {
   applyPolicy,
   agentAvoidance,
@@ -34,6 +35,7 @@ const esc = (s) =>
   );
 const settings = serviceSettings({
   group: "",
+  language: "",
 
   restart: false,
   backup: "",
@@ -44,6 +46,7 @@ const settings = serviceSettings({
       "{}",
   ),
 });
+setLanguage(settings.language);
 const guard = failureGuard();
 const agentRoutes = agentAvoidance();
 const mac = /Mac/i.test(navigator.platform);
@@ -55,13 +58,13 @@ if (mac && settings.powerAction === "hibernate") {
 const save = () =>
   localStorage.setItem("silkite.settings", JSON.stringify(settings));
 const pages = [
-  ["连接", "OVERVIEW", "M3 12h4l3-8 4 16 3-8h4"],
-  ["节点", "ROUTES", "M4 4h6v6H4z M14 14h6v6h-6z M10 7h7v7 M7 10v7h7"],
-  ["订阅", "PROFILES", "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4"],
-  ["恢复记录", "HISTORY", "M3 10a9 9 0 1 1 1 7 M3 4v6h6 M12 7v5l4 2"],
+  ["连接", "概览", "M3 12h4l3-8 4 16 3-8h4"],
+  ["节点", "线路", "M4 4h6v6H4z M14 14h6v6h-6z M10 7h7v7 M7 10v7h7"],
+  ["订阅", "订阅管理", "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4"],
+  ["恢复记录", "历史", "M3 10a9 9 0 1 1 1 7 M3 4v6h6 M12 7v5l4 2"],
   [
     "偏好设置",
-    "PREFERENCES",
+    "设置",
     "M3 7h4m4 0h10 M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
   ],
 ];
@@ -101,7 +104,7 @@ window.addEventListener("pageshow", syncVisibility);
 const button = (id, label, cls = "", disabled = false) =>
   `<button type="button" data-act="${id}" class="${cls}" ${disabled ? "disabled" : ""}>${label}</button>`;
 const toggle = (id, title, on, disabled = false, accessibleTitle = title) =>
-  `<label>${title}<input type="checkbox" data-key="${id}" aria-label="${accessibleTitle || (id === "auto" ? "自动恢复" : "允许重开客户端")}" ${on ? "checked" : ""} ${disabled || busy ? "disabled" : ""}></label>`;
+  `<label>${title}<input type="checkbox" data-key="${id}" aria-label="${accessibleTitle || (id === "auto" ? t("自动恢复") : t("允许重开客户端"))}" ${on ? "checked" : ""} ${disabled || busy ? "disabled" : ""}></label>`;
 let state = { nodes: [], profiles: [] },
   page = 0,
   busy = false,
@@ -116,22 +119,22 @@ let state = { nodes: [], profiles: [] },
   toastId;
 const labels = services.map((s) => s.label);
 const measured = new Map();
-const countries = new Intl.DisplayNames(["zh-CN"], { type: "region" });
+let countries = new Intl.DisplayNames(locale(), { type: "region" });
 const geoLabel = (o) =>
   o
-    ? (/^[A-Z]{2}$/.test(o.country) ? countries.of(o.country) : "地区未知") +
+    ? (/^[A-Z]{2}$/.test(o.country) ? countries.of(o.country) : t("地区未知")) +
       " · " +
       o.ip
-    : "出口未知";
+    : t("出口未知");
 const keyFor = (name) => identity(state.active, name);
 const stats = (name) => measured.get(keyFor(name));
 const filterSwitch = (i, compact = false) =>
   toggle(
     "filter" + i,
-    compact ? "智能避让受限出口" : "智能避让",
+    compact ? t("智能避让受限出口") : t("智能避让"),
     settings.filters[i],
     false,
-    labels[i] + " 智能避让受限出口",
+    t(labels[i]) + t(" 智能避让受限出口"),
   );
 function recalc() {
   const blocks = reasons(
@@ -146,27 +149,27 @@ function recalc() {
 }
 function switches() {
   return `<div class="tools">
-    <select data-key="mode" aria-label="运行模式" ${busy || state.chain ? "disabled" : ""}>${[
-      ["rule", "规则模式"],
-      ["global", "全局模式"],
-      ["direct", "直连模式"],
+    <select data-key="mode" aria-label="${t("运行模式")}" ${busy || state.chain ? "disabled" : ""}>${[
+      ["rule", t("规则模式")],
+      ["global", t("全局模式")],
+      ["direct", t("直连模式")],
     ]
       .map(
         ([mode, title]) =>
           `<option value="${mode}" ${mode === state.mode ? "selected" : ""}>${title}</option>`,
       )
       .join("")}</select>
-    <select data-key="group" aria-label="手动代理组" ${busy || state.chain || state.mode === "direct" ? "disabled" : ""}>${(state.groups || []).map((g) => `<option value="${esc(g)}" ${g === state.group ? "selected" : ""}>${esc(g)}</option>`).join("") || "<option>暂无手动代理组</option>"}</select>
+    <select data-key="group" aria-label="${t("手动代理组")}" ${busy || state.chain || state.mode === "direct" ? "disabled" : ""}>${(state.groups || []).map((g) => `<option value="${esc(g)}" ${g === state.group ? "selected" : ""}>${esc(g)}</option>`).join("") || `<option>${t("暂无手动代理组")}</option>`}</select>
   </div>`;
 }
 function manageLists() {
   return labels
     .map((label, i) => {
       const groups = [
-        ["banned", "节点"],
+        ["banned", t("节点")],
         ["ips", "IP"],
       ];
-      return `<div class="line"><div><h3>${label}</h3><small>${services[i].reference + " 地区参考"} · ${settings.banned[i].length} 个节点 / ${settings.ips[i].length} 个 IP</small></div>${filterSwitch(i)}</div>${groups
+      return `<div class="line"><div><h3>${t(label)}</h3><small>${t(services[i].reference) + t(" 地区参考")} · ${settings.banned[i].length}${t(" 个节点 / ")}${settings.ips[i].length}${t(" 个 IP")}</small></div>${filterSwitch(i)}</div>${groups
         .map(([k, title]) =>
           settings[k][i]
             .map((entry, index) => {
@@ -174,11 +177,11 @@ function manageLists() {
                 k === "banned" ? JSON.parse(entry) : [null, entry];
               const caption = id
                 ? (state.profiles.find((p) => p.id === id)?.name ||
-                    "已移除订阅") +
+                    t("已移除订阅")) +
                   " / " +
                   name
                 : name;
-              return `<div class="line"><div>${title} · ${esc(caption)}</div>${button("allow-" + k + "-" + i + "-" + index, "移出", "", busy)}</div>`;
+              return `<div class="line"><div>${title} · ${esc(caption)}</div>${button("allow-" + k + "-" + i + "-" + index, t("移出"), "", busy)}</div>`;
             })
             .join(""),
         )
@@ -197,7 +200,7 @@ function toast(msg) {
 function log(message) {
   events.unshift({
     message: String(message),
-    time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+    time: new Date().toLocaleTimeString(locale(), { hour12: false }),
   });
   events.splice(80);
   if (page === 3) draw();
@@ -218,11 +221,17 @@ function service(label, i) {
     denied = refusal?.scope === "matched",
     pending = agent && ok && !denied;
   const status = !r
-    ? "待检测"
+    ? t("待检测")
     : denied
-      ? "地区被拒"
+      ? t("地区被拒")
       : r.block?.replace(label + " ", "") ||
-        (pending ? "仅连通" : r.signIn ? "需登录" : ok ? "已响应" : "异常");
+        (pending
+          ? t("仅连通")
+          : r.signIn
+            ? t("需登录")
+            : ok
+              ? t("已响应")
+              : t("异常"));
   return `<article aria-label="${label}"><div class="line"><b>${label}</b><span class="${r ? (pending ? "muted" : ok && !denied ? "good" : "bad") : "muted"}">${esc(status)}</span></div>
  <div class="track" aria-hidden="true">${Array.from({ length: 24 }, (_, j) => {
    const t = samples[j];
@@ -230,10 +239,10 @@ function service(label, i) {
      ? `<i class="${reachable(t, i) && t.refusal?.scope !== "matched" ? "ok" : "fail"}" style="height:${t.status ? Math.min(29, 7 + t.ms / 40) : 29}px"></i>`
      : "<i></i>";
  }).join("")}</div>
- <small>${!r ? "最近 24 次响应" : r.status ? "HTTP " + r.status + " · " + r.ms + " ms · " + r.time : "未收到响应 · " + r.time}</small>
- ${agent ? `<small class="${refusal ? "bad" : "muted"}">${esc(denied ? "服务端拒绝" + (refusal.country ? " · " + refusal.country : "") : refusal ? (refusal.scope === "split" ? "其他线路被拒，当前待验证" : "近期地区被拒，线路未确认") : "未验证模型权限")}</small>` : ""}
- <small class="geo">${!r ? "检测后显示出口" : esc((i === 1 ? "IP 定位" : i ? "Google" : "ChatGPT") + " · " + geoLabel(observations(exit)[i]))}</small>
- ${r ? `<small class="path ${uncertainty(exit, i) ? "warn" : ""}" title="${esc(r.route?.join(" ← "))}">${esc(uncertainty(exit, i) || "同线路")} · ${esc(state.chain && r.route?.includes(state.chain.target) ? state.chain.exit : r.route?.[0] || "未识别节点")}</small>` : ""}
+ <small>${!r ? t("最近 24 次响应") : r.status ? "HTTP " + r.status + " · " + r.ms + " ms · " + r.time : t("未收到响应 · ") + r.time}</small>
+ ${agent ? `<small class="${refusal ? "bad" : "muted"}">${esc(denied ? t("服务端拒绝") + (refusal.country ? " · " + refusal.country : "") : refusal ? (refusal.scope === "split" ? t("其他线路被拒，当前待验证") : t("近期地区被拒，线路未确认")) : t("未验证模型权限"))}</small>` : ""}
+ <small class="geo">${!r ? t("检测后显示出口") : esc((i === 1 ? t("IP 定位") : i ? "Google" : "ChatGPT") + " · " + geoLabel(observations(exit)[i]))}</small>
+ ${r ? `<small class="path ${uncertainty(exit, i) ? "warn" : ""}" title="${esc(r.route?.join(" ← "))}">${esc(uncertainty(exit, i) || t("同线路"))} · ${esc(state.chain && r.route?.includes(state.chain.target) ? state.chain.exit : r.route?.[0] || t("未识别节点"))}</small>` : ""}
  <div class="filter">${filterSwitch(i, true)}</div></article>`;
 }
 function proxyChoice(key, title, active) {
@@ -243,28 +252,28 @@ function home() {
   const s = state,
     p = s.profiles.find((x) => x.id === s.active);
   const live = connected(s);
-  const action = live ? "断开" : p ? "连接" : "导入";
+  const action = live ? t("断开") : p ? t("连接") : t("导入");
   // Keep the swell in phase when a status update redraws the home page.
-  return `<div class="hero ${live ? "live" : ""}" style="--phase:-${performance.now()}ms">${waves}<div class="row eyebrow"><span class="dot ${live ? "on" : ""}"></span>${live ? "CONNECTED" : s.running ? "LOCAL" : "OFFLINE"}</div>
- <h2>${live ? (s.tun ? "TUN 已连接" : "系统代理已开启") : !p ? "添加第一份订阅" : s.mode === "direct" ? "当前为直连模式" : s.running ? "本地代理就绪" : "准备连接"}</h2>
- <p title="${esc(usingChain(s) ? chainTitle(s.chain) : s.current)}">${p ? (usingChain(s) ? esc(chainTitle(s.chain)) : esc(s.current || s.group || "未选择代理组") + " · " + esc(p.name)) : "导入订阅链接，或拖入 YAML 配置"}</p>
- <span class="endpoint">${s.port ? "127.0.0.1:" + s.port : "等待内核"} · ${{ rule: "规则", global: "全局", direct: "直连" }[s.mode] || "Verge"}</span>
+  return `<div class="hero ${live ? "live" : ""}" style="--phase:-${performance.now()}ms">${waves}<div class="row eyebrow"><span class="dot ${live ? "on" : ""}"></span>${live ? t("已连接") : s.running ? t("本地") : t("未连接")}</div>
+ <h2>${live ? (s.tun ? t("TUN 已连接") : t("系统代理已开启")) : !p ? t("添加第一份订阅") : s.mode === "direct" ? t("当前为直连模式") : s.running ? t("本地代理就绪") : t("准备连接")}</h2>
+ <p title="${esc(usingChain(s) ? chainTitle(s.chain) : s.current)}">${p ? (usingChain(s) ? esc(chainTitle(s.chain)) : esc(s.current || s.group || t("未选择代理组")) + " · " + esc(p.name)) : t("导入订阅链接，或拖入 YAML 配置")}</p>
+ <span class="endpoint">${s.port ? "127.0.0.1:" + s.port : t("等待内核")} · ${{ rule: t("规则"), global: t("全局"), direct: t("直连") }[s.mode] || "Verge"}</span>
  ${button("power", icon("M12 2v10 M6 5a9 9 0 1 0 12 0") + action, "power", busy)}</div>
- <div class="panel toggles" role="radiogroup" aria-label="连接方式">
- ${proxyChoice("system", "系统代理", live && s.system && !s.tun)}
- ${proxyChoice("tun", "TUN 模式<span>（Antigravity 连接失败时开启）</span>", live && s.tun)}
+ <div class="panel toggles" role="radiogroup" aria-label="${t("连接方式")}">
+ ${proxyChoice("system", t("系统代理"), live && s.system && !s.tun)}
+ ${proxyChoice("tun", `${t("TUN 模式")}<span>${t("（Antigravity 连接失败时开启）")}</span>`, live && s.tun)}
  </div>
- <div class="services">${labels.map(service).join("")}
+ <div class="services">${labels.map((label, i) => service(t(label), i)).join("")}
  <button type="button" class="panel claude" data-act="joke" aria-haspopup="dialog" aria-controls="joke">
-   <b>Claude Code</b><span>别用VPN，否则你就是炫富来的或者你有苹果退款兜底</span>
+   <b>Claude Code</b><span>${t("别用VPN，否则你就是炫富来的或者你有苹果退款兜底")}</span>
    ${icon("M9 6l6 6-6 6")}
  </button></div>
- <div class="line"><small>按实测出口 IP 核对各服务的官方支持地区，避开不支持的地区和你屏蔽的节点或 IP。</small>${button("page4", "避让设置")}</div>`;
+ <div class="line"><small>${t("按实测出口 IP 核对各服务的官方支持地区，避开不支持的地区和你屏蔽的节点或 IP。")}</small>${button("page4", t("避让设置"))}</div>`;
 }
 const catalogs = new Map();
 function sourceTitle(id) {
   const p = state.profiles.find((p) => p.id === id);
-  if (!p) return "已移除订阅";
+  if (!p) return t("已移除订阅");
   return state.profiles.some(
     (other) => other.id !== id && other.name === p.name,
   )
@@ -306,11 +315,26 @@ function catalog(id) {
 function chainPanel() {
   const chain = state.chain;
   if (chain)
-    return `<div class="line"><h3>链式代理 · ${usingChain(state) ? "已启用" : "当前未选中出口"}</h3>${button("unchain", "关闭链路", "", busy)}</div>
+    return `<div class="line"><h3>${t("链式代理 · ")}${usingChain(state) ? t("已启用") : t("当前未选中出口")}</h3>${button("unchain", t("关闭链路"), "", busy)}</div>
     <strong>${esc(chainTitle(chain))}</strong>
-    <small>使用「${esc(sourceTitle(state.active))}」的分流规则。固定链路期间暂停自动修复。</small>`;
+    <small>${t("使用「")}${esc(sourceTitle(state.active))}${t("」的分流规则。固定链路期间暂停自动修复。")}</small>`;
   if (!state.running || !state.group || state.mode === "direct")
-    return "<h3>链式代理</h3><small>请先选择规则或全局模式下的手动代理组。</small>";
+    return (
+      "<" +
+      "h3" +
+      ">" +
+      t("链式代理") +
+      "<" +
+      "/h3" +
+      ">" +
+      "<" +
+      "small" +
+      ">" +
+      t("请先选择规则或全局模式下的手动代理组。") +
+      "<" +
+      "/small" +
+      ">"
+    );
   if (
     !chainDraft ||
     [chainDraft.entry, chainDraft.exit].some(
@@ -342,26 +366,26 @@ function chainPanel() {
     const hop = chainDraft[key],
       list = catalog(hop.id);
     const empty = list.error
-      ? "读取失败，请刷新订阅"
+      ? t("读取失败，请刷新订阅")
       : list.names
-        ? "没有可用的独立节点"
-        : "正在读取节点…";
+        ? t("没有可用的独立节点")
+        : t("正在读取节点…");
     const disabled = busy ? "disabled" : "";
     return `<div class="hop"><b>${label}</b>
-      <select aria-label="${label}订阅" data-source="${key}" ${disabled}>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === hop.id ? "selected" : ""}>${esc(sourceTitle(p.id))}</option>`).join("")}</select>
-      <select aria-label="${label}节点" data-hop="${key}" ${disabled} ${names.length ? "" : "disabled"}>${names.map((n) => `<option ${n === hop.name ? "selected" : ""} value="${esc(n)}">${esc(n)}</option>`).join("") || `<option>${empty}</option>`}</select></div>`;
+      <select aria-label="${label} · ${t("订阅")}" data-source="${key}" ${disabled}>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === hop.id ? "selected" : ""}>${esc(sourceTitle(p.id))}</option>`).join("")}</select>
+      <select aria-label="${label} · ${t("节点")}" data-hop="${key}" ${disabled} ${names.length ? "" : "disabled"}>${names.map((n) => `<option ${n === hop.name ? "selected" : ""} value="${esc(n)}">${esc(n)}</option>`).join("") || `<option>${empty}</option>`}</select></div>`;
   };
   const ready =
     incoming.includes(entry.name) &&
     out.includes(exit.name) &&
     (!same || entry.name !== exit.name);
-  return `<div class="line"><h3>链式代理</h3><small>分流订阅 · ${esc(sourceTitle(state.active))}</small></div>
-    <div class="hops">${pick("entry", "入口", incoming)}<button type="button" data-act="swap" aria-label="交换入口和出口" title="交换入口和出口" ${busy ? "disabled" : ""}>⇄</button>${pick("exit", "出口", out)}</div>
-    <div class="line"><small>${same ? "请选择两个不同的独立节点，也可以跨订阅选择。" : "本机 → 入口 → 出口 → 目标网站。沿用当前订阅的分流规则。"}${state.savedChain?.length ? "将替换其他订阅已保存的链路。" : ""}</small>${button("chain", "启用链路", "primary", busy || !ready)}</div>`;
+  return `<div class="line"><h3>${t("链式代理")}</h3><small>${t("分流订阅 · ")}${esc(sourceTitle(state.active))}</small></div>
+    <div class="hops">${pick("entry", t("入口"), incoming)}<button type="button" data-act="swap" aria-label="${t("交换入口和出口")}" title="${t("交换入口和出口")}" ${busy ? "disabled" : ""}>⇄</button>${pick("exit", t("出口"), out)}</div>
+    <div class="line"><small>${same ? t("请选择两个不同的独立节点，也可以跨订阅选择。") : t("本机 → 入口 → 出口 → 目标网站。沿用当前订阅的分流规则。")}${state.savedChain?.length ? t("将替换其他订阅已保存的链路。") : ""}</small>${button("chain", t("启用链路"), "primary", busy || !ready)}</div>`;
 }
 function nodes() {
-  if (!state.active) return empty("暂无节点", "请先导入订阅。", 2);
-  return `${switches()}<div class="panel chain" id="chainPanel">${chainPanel()}</div><div class="tools"><input id="search" placeholder="筛选节点" aria-label="筛选节点" value="${esc(search)}"><small>${state.nodes.length} 项</small></div><small>切换后检测实际出口。点击下方服务名可单独屏蔽该节点，IP 屏蔽仅用于已核实的线路。</small><div id="grid"></div>`;
+  if (!state.active) return empty(t("暂无节点"), t("请先导入订阅。"), 2);
+  return `${switches()}<div class="panel chain" id="chainPanel">${chainPanel()}</div><div class="tools"><input id="search" placeholder="${t("筛选节点")}" aria-label="${t("筛选节点")}" value="${esc(search)}"><small>${state.nodes.length}${t(" 项")}</small></div><small>${t("切换后检测实际出口。点击下方服务名可单独屏蔽该节点，IP 屏蔽仅用于已核实的线路。")}</small><div id="grid"></div>`;
 }
 function grid() {
   const list = state.nodes
@@ -384,30 +408,30 @@ function grid() {
                   label + " " + (uncertainty(exit, i) || geoLabel(geo[i])),
               )
               .join(" / ")
-        : "切换后显示出口";
+        : t("切换后显示出口");
       return `<div class="panel route">
- <div class="line"><div><strong>${name === state.current ? "✓ " : ""}${esc(name)}</strong></div>${button("node" + i, "切换", "", busy || state.chain || !state.running || state.mode === "direct" || state.current === name)}</div>
+ <div class="line"><div><strong>${name === state.current ? "✓ " : ""}${esc(name)}</strong></div>${button("node" + i, t("切换"), "", busy || state.chain || !state.running || state.mode === "direct" || state.current === name)}</div>
  <p class="geo">${esc(addr)}</p><small>${esc(delays.get(name) ?? "")} ${
    exit
      ? blocks
-         .map((b, j) => (b ? labels[j] + " · " + b : ""))
+         .map((b, j) => (b ? t(labels[j]) + " · " + b : ""))
          .filter(Boolean)
-         .join(" / ") || "未触发避让规则"
+         .join(" / ") || t("未触发避让规则")
      : ""
  }</small>
- <div class="actions">${labels.map((label, j) => button("ban-" + i + "-" + j, label, settings.banned[j].includes(keyFor(name)) ? "blocked" : "", busy)).join("")}</div>
- ${exit ? `<div class="actions">${geo.map((o, j) => (o && exit.paths?.[j] === "matched" ? button("ip-" + i + "-" + j, (settings.ips[j].includes(o.ip) ? "解除" : "屏蔽") + labels[j] + " IP", "", busy) : "")).join("")}</div>` : ""}</div>`;
+ <div class="actions">${labels.map((label, j) => button("ban-" + i + "-" + j, t(label), settings.banned[j].includes(keyFor(name)) ? "blocked" : "", busy)).join("")}</div>
+ ${exit ? `<div class="actions">${geo.map((o, j) => (o && exit.paths?.[j] === "matched" ? button("ip-" + i + "-" + j, (settings.ips[j].includes(o.ip) ? t("解除") : t("屏蔽")) + t(labels[j]) + " IP", "", busy) : "")).join("")}</div>` : ""}</div>`;
     })
     .join(
       "",
-    )}</div><br><div class="line">${button("prev", "上一页", "", !offset)}<small>${list.length ? offset + 1 : 0} – ${offset + slice.length} / ${list.length}</small>${button("next", "下一页", "", list.length <= offset + 32)}</div>`;
+    )}</div><br><div class="line">${button("prev", t("上一页"), "", !offset)}<small>${list.length ? offset + 1 : 0} – ${offset + slice.length} / ${list.length}</small>${button("next", t("下一页"), "", list.length <= offset + 32)}</div>`;
 }
 const empty = (title, text, i) =>
-  `<div class="panel empty"><h2>${title}</h2><p>${text}</p>${button("page" + i, "前往" + pages[i][0])}</div>`;
+  `<div class="panel empty"><h2>${title}</h2><p>${text}</p>${button("page" + i, t("前往") + t(pages[i][0]))}</div>`;
 function profiles() {
-  return `<form class="panel" id="import"><h3>添加订阅</h3><label class="dropzone" id="dropzone"><strong>拖入 YAML 文件，或点击选择</strong><small id="filename">.yaml / .yml / .json · 最大 8 MiB</small><input id="file" type="file" aria-label="选择配置文件" accept=".yaml,.yml,.json"></label><input name="name" required maxlength="48" placeholder="订阅名称" aria-label="订阅名称">
- <textarea name="input" spellcheck="false" required placeholder="https://… 或包含 proxies 的 YAML / JSON" aria-label="订阅内容"></textarea>
- <div class="line"><small>保留原订阅规则、代理组与 DNS 设置。请只导入可信配置。</small><button class="primary" ${busy ? "disabled" : ""}>导入订阅</button></div></form>
+  return `<form class="panel" id="import"><h3>${t("添加订阅")}</h3><label class="dropzone" id="dropzone"><strong>${t("拖入 YAML 文件，或点击选择")}</strong><small id="filename">${t(".yaml / .yml / .json · 最大 8 MiB")}</small><input id="file" type="file" aria-label="${t("选择配置文件")}" accept=".yaml,.yml,.json"></label><input name="name" required maxlength="48" placeholder="${t("订阅名称")}" aria-label="${t("订阅名称")}">
+ <textarea name="input" spellcheck="false" required placeholder="${t("https://… 或包含 proxies 的 YAML / JSON")}" aria-label="${t("订阅内容")}"></textarea>
+ <div class="line"><small>${t("保留原订阅规则、代理组与 DNS 设置。请只导入可信配置。")}</small><button class="primary" ${busy ? "disabled" : ""}>${t("导入订阅")}</button></div></form>
  ${
    state.profiles.length
      ? '<div class="panel">' +
@@ -416,8 +440,8 @@ function profiles() {
            (
              p,
              i,
-           ) => `<div class="line"><div><h3>${esc(p.name)}</h3><small>${p.remote ? "远程" : "本地"} ${settings.backup === p.id ? " · 备用" : ""}</small></div>
- <div class="actions">${button("profile" + i, p.id === state.active ? "当前使用" : "使用", "", busy || p.id === state.active)}${p.remote ? button("refresh" + i, "刷新", "", busy) : ""}${button("delete" + i, "移除", "danger", busy || p.id === state.active)}</div></div>`,
+           ) => `<div class="line"><div><h3>${esc(p.name)}</h3><small>${p.remote ? t("远程") : t("本地")} ${settings.backup === p.id ? t(" · 备用") : ""}</small></div>
+ <div class="actions">${button("profile" + i, p.id === state.active ? t("当前使用") : t("使用"), "", busy || p.id === state.active)}${p.remote ? button("refresh" + i, t("刷新"), "", busy) : ""}${button("delete" + i, t("移除"), "danger", busy || p.id === state.active)}</div></div>`,
          )
          .join("") +
        "</div>"
@@ -430,21 +454,21 @@ function amount(key, label, unit) {
 }
 function clientOptions() {
   return `<div class="panel client-options">
-  <div class="line"><div><h3>允许重开客户端</h3><p>网络修复失败后，重开异常的 Codex 或 Antigravity 进行重试。${mac ? "Mac 上的 Codex 可能显示为 ChatGPT，退出会关闭整个应用。" : ""}</p></div>${toggle("restart", "", settings.restart)}</div>
-  <div class="fields">${amount("warningSeconds", "操作前倒计时", "秒")}${amount("restartMinutes", "重开最短间隔", "分钟")}</div>
+  <div class="line"><div><h3>${t("允许重开客户端")}</h3><p>${t("网络修复失败后，重开异常的 Codex 或 Antigravity 进行重试。")}${mac ? t("Mac 上的 Codex 可能显示为 ChatGPT，退出会关闭整个应用。") : ""}</p></div>${toggle("restart", "", settings.restart)}</div>
+  <div class="fields">${amount("warningSeconds", t("操作前倒计时"), t("秒"))}${amount("restartMinutes", t("重开最短间隔"), t("分钟"))}</div>
   ${settings.restart ? retryOptions() : ""}
   </div>`;
 }
 function retryOptions() {
   return `<div class="retry-options">
-  <div class="line"><div><h3>重试失败后断开 VPN</h3><p>每个客户端单独计数。重开后仍连不上计一次，恢复后清零。</p></div>${toggle("powerEnabled", "", settings.powerEnabled, false, "重试失败后断开 VPN")}</div>
-  <div ${settings.powerEnabled ? "" : "hidden"}><div class="fields">${amount("failureLimit", "连续重试失败", "次")}
-    <label>退出异常客户端后<select data-key="powerAction" aria-label="退出异常客户端后" ${busy ? "disabled" : ""}>${Object.entries(
+  <div class="line"><div><h3>${t("重试失败后断开 VPN")}</h3><p>${t("每个客户端单独计数。重开后仍连不上计一次，恢复后清零。")}</p></div>${toggle("powerEnabled", "", settings.powerEnabled, false, t("重试失败后断开 VPN"))}</div>
+  <div ${settings.powerEnabled ? "" : "hidden"}><div class="fields">${amount("failureLimit", t("连续重试失败"), t("次"))}
+    <label>${t("退出异常客户端后")}<select data-key="powerAction" aria-label="${t("退出异常客户端后")}" ${busy ? "disabled" : ""}>${Object.entries(
       powerLabels,
     )
       .map(
         ([k, v]) =>
-          `<option value="${k}" ${settings.powerAction === k ? "selected" : ""} ${mac && k === "hibernate" ? "disabled" : ""}>${v}${mac && k === "hibernate" ? "（Mac 不可用）" : ""}</option>`,
+          `<option value="${k}" ${settings.powerAction === k ? "selected" : ""} ${mac && k === "hibernate" ? "disabled" : ""}>${t(v)}${mac && k === "hibernate" ? t("（Mac 不可用）") : ""}</option>`,
       )
       .join("")}</select></label>
   </div>
@@ -452,26 +476,35 @@ function retryOptions() {
   </div>`;
 }
 function powerNote() {
-  if (!settings.auto) return "自动恢复已关闭，以上操作暂停。";
+  if (!settings.auto) return t("自动恢复已关闭，以上操作暂停。");
   return (
-    "连续重试失败 " +
+    t("连续重试失败 ") +
     settings.failureLimit +
-    " 次后，倒计时 " +
+    t(" 次后，倒计时 ") +
     settings.warningSeconds +
-    " 秒并复测。仍异常时断开 VPN，退出异常客户端，再请求" +
-    powerLabels[settings.powerAction] +
-    "。请先保存工作。"
+    t(" 秒并复测。仍异常时断开 VPN，退出异常客户端，再请求") +
+    t(powerLabels[settings.powerAction]) +
+    t("。请先保存工作。")
   );
 }
 
 function preferences() {
-  return `<div class="panel"><div class="line"><div><h3>运行模式和代理组</h3><p>恢复时使用选中的手动代理组。请确认订阅规则经过该组。</p></div></div>${switches()}
- <div class="line"><div><h3>自动恢复</h3><p>连接或配置变更后立即检测，连接期间每分钟复查。连续两次异常才会修复，定时修复间隔至少 10 分钟。关闭后，配置变更仍会检测。</p></div>${toggle("auto", "", settings.auto)}</div>
- <div class="line"><div><h3>备用订阅</h3><p>先尝试三个节点，再开 TUN，最后切换订阅。</p></div><select aria-label="备用订阅" data-key="backup" ${busy ? "disabled" : ""}><option value="">跳过</option>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${settings.backup === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+  return `<div class="panel"><div class="line"><label for="language">${t("语言")}</label>
+ <select id="language" data-key="language" ${busy ? "disabled" : ""}><option value="">${t("跟随系统")}</option>${Object.entries(
+   languages,
+ )
+   .map(
+     ([key, name]) =>
+       `<option value="${key}" lang="${key}" ${settings.language === key ? "selected" : ""}>${name}</option>`,
+   )
+   .join("")}</select></div></div>
+ <div class="panel"><div class="line"><div><h3>${t("运行模式和代理组")}</h3><p>${t("恢复时使用选中的手动代理组。请确认订阅规则经过该组。")}</p></div></div>${switches()}
+ <div class="line"><div><h3>${t("自动恢复")}</h3><p>${t("连接或配置变更后立即检测，连接期间每分钟复查。连续两次异常才会修复，定时修复间隔至少 10 分钟。关闭后，配置变更仍会检测。")}</p></div>${toggle("auto", "", settings.auto)}</div>
+ <div class="line"><div><h3>${t("备用订阅")}</h3><p>${t("先尝试三个节点，再开 TUN，最后切换订阅。")}</p></div><select aria-label="${t("备用订阅")}" data-key="backup" ${busy ? "disabled" : ""}><option value="">${t("跳过")}</option>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${settings.backup === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
  </div>
  ${clientOptions()}
- <div class="panel"><h3>智能避让受限出口</h3><p>每项服务单独比对实测出口 IP 所在地区与官方支持地区。线路不一致或出口未知时，跳过 IP 和地区判断。节点名称不参与地区判断。</p><p>Antigravity 还会在本机核对最近的客户端地区错误。确认同线路后优先采用服务端的拒绝结果，自动选点避开该节点 15 分钟。仅连通表示未验证模型调用。</p><p>你可以在「节点」中额外屏蔽节点或 IP。关闭某项避让会保留它的名单。Gemini 网页版按个人账号判断，关闭避让后只显示检测结果。</p>${manageLists()}</div>
- <div class="panel"><h3>Silkite 1.0.0 · Clash Verge Rev 2.6.0</h3><p>关闭窗口后保留托盘。完全退出请使用托盘菜单。共用原版订阅、网络设置与后台服务。断开时关闭 TUN 和系统代理，保留本地端口。</p></div>`;
+ <div class="panel"><h3>${t("智能避让受限出口")}</h3><p>${t("每项服务单独比对实测出口 IP 所在地区与官方支持地区。线路不一致或出口未知时，跳过 IP 和地区判断。节点名称不参与地区判断。")}</p><p>${t("Antigravity 还会在本机核对最近的客户端地区错误。确认同线路后优先采用服务端的拒绝结果，自动选点避开该节点 15 分钟。仅连通表示未验证模型调用。")}</p><p>${t("你可以在「节点」中额外屏蔽节点或 IP。关闭某项避让会保留它的名单。Gemini 网页版按个人账号判断，关闭避让后只显示检测结果。")}</p>${manageLists()}</div>
+ <div class="panel"><h3>Silkite 1.0.0 · Clash Verge Rev 2.6.0</h3><p>${t("关闭窗口后保留托盘。完全退出请使用托盘菜单。共用原版订阅、网络设置与后台服务。断开时关闭 TUN 和系统代理，保留本地端口。")}</p></div>`;
 }
 function records() {
   return events.length
@@ -483,28 +516,28 @@ function records() {
           )
           .join("") +
         "</div>"
-    : empty("暂无记录", "本次运行的最近 80 条记录仅保存在内存中。", 0);
+    : empty(t("暂无记录"), t("本次运行的最近 80 条记录仅保存在内存中。"), 0);
 }
 function draw() {
-  $("title").textContent = pages[page][0];
-  $("kicker").textContent = pages[page][1];
+  $("title").textContent = t(pages[page][0]);
+  $("kicker").textContent = t(pages[page][1]);
   $("nav").innerHTML = pages
     .map(([name, , path], i) =>
-      button("page" + i, icon(path) + name, i === page ? "active" : ""),
+      button("page" + i, icon(path) + t(name), i === page ? "active" : ""),
     )
     .join("");
   $("version").textContent = state.version
     ? "Mihomo " + state.version
     : "Verge 2.6.0";
-  $("engine").textContent = state.running ? "内核运行中" : "内核已停止";
+  $("engine").textContent = state.running ? t("内核运行中") : t("内核已停止");
   $("dot").className = "dot " + (state.running ? "on" : "");
   $("headAction").innerHTML =
     page === 0 && connected(state)
-      ? '<div class="rates"><span aria-label="下载速率"><b>↓</b> <span id="down">—</span></span><span aria-label="上传速率"><b>↑</b> <span id="up">—</span></span></div>'
+      ? `<div class="rates"><span aria-label="${t("下载速率")}"><b>↓</b> <span id="down">—</span></span><span aria-label="${t("上传速率")}"><b>↑</b> <span id="up">—</span></span></div>`
       : page === 1 && state.active
-        ? button("speed", "本页测速", "primary", !state.running)
+        ? button("speed", t("本页测速"), "primary", !state.running)
         : page === 3
-          ? button("clear", "清空记录")
+          ? button("clear", t("清空记录"))
           : "";
   $("view").innerHTML = [home, nodes, profiles, records, preferences][page]();
   syncVisibility();
@@ -526,39 +559,43 @@ function activity(on) {
 function operation(op, { on, id, name }) {
   switch (op) {
     case "state":
-      return "正在读取连接状态";
+      return t("正在读取连接状态");
     case "check":
-      return "正在核对服务出口" + (state.current ? " · " + state.current : "");
+      return (
+        t("正在核对服务出口") + (state.current ? " · " + state.current : "")
+      );
     case "node":
-      return "正在切换节点 · " + name;
+      return t("正在切换节点 · ") + name;
     case "measure":
-      return "正在测速并筛选节点";
+      return t("正在测速并筛选节点");
     case "mode":
-      return "正在切换运行模式";
+      return t("正在切换运行模式");
     case "exclusive":
-      return "正在保留 TUN 并关闭系统代理";
+      return t("正在保留 TUN 并关闭系统代理");
     case "system":
-      return on ? "正在开启系统代理" : "正在关闭系统代理";
+      return on ? t("正在开启系统代理") : t("正在关闭系统代理");
     case "tun":
-      return on ? "正在开启 TUN" : "正在关闭 TUN";
+      return on ? t("正在开启 TUN") : t("正在关闭 TUN");
     case "connect":
-      return "正在连接";
+      return t("正在连接");
     case "disconnect":
-      return "正在断开";
+      return t("正在断开");
     case "profile":
-      return "正在切换订阅";
+      return t("正在切换订阅");
     case "import":
-      return id ? "正在刷新订阅" : "正在导入订阅";
+      return id ? t("正在刷新订阅") : t("正在导入订阅");
     case "delete":
-      return "正在移除订阅";
+      return t("正在移除订阅");
     case "show":
-      return "等待倒计时确认";
+      return t("等待倒计时确认");
     case "inspect":
-      return "正在确认异常客户端是否运行";
+      return t("正在确认异常客户端是否运行");
     case "power":
-      return "正在退出异常客户端并请求系统" + powerLabels[settings.powerAction];
+      return (
+        t("正在退出异常客户端并请求系统") + t(powerLabels[settings.powerAction])
+      );
     case "restart":
-      return "正在重开客户端";
+      return t("正在重开客户端");
   }
 }
 async function act(op, args = {}, label = operation(op, args)) {
@@ -615,7 +652,7 @@ async function check() {
     const h = history[i];
     h.push({
       ...r,
-      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      time: new Date().toLocaleTimeString(locale(), { hour12: false }),
     });
     if (h.length > 24) h.shift();
   });
@@ -625,11 +662,13 @@ async function check() {
 function warn(n, message) {
   const d = $("warning");
   if (n) {
-    $("count").textContent = n;
+    $("warning-title").textContent = t("{seconds} 秒后复测并执行", {
+      seconds: n,
+    });
     $("warning-message").textContent =
       message +
       (mac && message.includes("Codex")
-        ? "如果 Codex 显示为 ChatGPT，将退出整个 ChatGPT 应用。"
+        ? t("如果 Codex 显示为 ChatGPT，将退出整个 ChatGPT 应用。")
         : "");
     if (!d.open) d.showModal();
   } else d.close();
@@ -638,9 +677,9 @@ function cancel() {
   cancelled = true;
   guard.reset();
   stopButton.hidden = true;
-  progress("正在停止恢复");
+  progress(t("正在停止恢复"));
   warn(0);
-  log("停止请求已收到");
+  log(t("停止请求已收到"));
 }
 $("cancel").onclick = cancel;
 $("warning").oncancel = cancel;
@@ -665,18 +704,18 @@ async function monitor(samples, periodic = false) {
     if (r.every(reachable)) {
       log(
         r.some((item) => item.unverified)
-          ? "接口已响应，部分出口未能核实，保留当前连接"
+          ? t("接口已响应，部分出口未能核实，保留当前连接")
           : r[1]?.refusal
-            ? "Antigravity 近期收到地区拒绝，请检查客户端实际线路"
-            : "探测接口已响应，模型权限未验证",
+            ? t("Antigravity 近期收到地区拒绝，请检查客户端实际线路")
+            : t("探测接口已响应，模型权限未验证"),
       );
       return;
     }
-    log(r.find((item) => item.block)?.block || "部分服务未响应或返回异常");
-    if (state.chain) log("链式代理已固定，请检查入口和出口节点");
+    log(r.find((item) => item.block)?.block || t("部分服务未响应或返回异常"));
+    if (state.chain) log(t("链式代理已固定，请检查入口和出口节点"));
     if (!repair || cancelled || r.some((v) => v.status === 429)) return;
     next = Date.now() + 600000;
-    progress("等待复测连接");
+    progress(t("等待复测连接"));
     const original = state;
     let retried;
     const io = {
@@ -704,10 +743,10 @@ async function monitor(samples, periodic = false) {
       return;
     log(
       ok
-        ? "探测连接已恢复，模型权限仍需客户端验证"
+        ? t("探测连接已恢复，模型权限仍需客户端验证")
         : cancelled
-          ? "已取消"
-          : "服务仍异常，请检查订阅与系统网络",
+          ? t("已取消")
+          : t("服务仍异常，请检查订阅与系统网络"),
     );
   } catch (error) {
     guard.reset();
@@ -793,7 +832,9 @@ document.addEventListener("click", (event) => {
     recalc();
     draw();
     schedule(true);
-    toast(labels[i] + (list.includes(v) ? " 已加入黑名单" : " 已解除屏蔽"));
+    toast(
+      t(labels[i]) + (list.includes(v) ? t(" 已加入黑名单") : t(" 已解除屏蔽")),
+    );
     return;
   }
   if (
@@ -809,7 +850,7 @@ document.addEventListener("click", (event) => {
         pendingDelete,
       )
     )
-      return toast("此订阅用于已保存的链路，请先在分流订阅中关闭链路");
+      return toast(t("此订阅用于已保存的链路，请先在分流订阅中关闭链路"));
     $("remove").showModal();
     return;
   }
@@ -821,20 +862,20 @@ document.addEventListener("click", (event) => {
         chainDraft.entry,
         chainDraft.exit,
       );
-      log("已启用链式代理 · " + chainTitle(state.chain));
+      log(t("已启用链式代理 · ") + chainTitle(state.chain));
       await monitor(samples);
     } else if (id === "unchain") {
       await disableChain({ current: () => state, act });
-      log("已关闭链式代理");
+      log(t("已关闭链式代理"));
       await monitor();
     } else if (id === "power") {
       if (connected(state)) {
         await act("disconnect");
         pendingEdit = false;
-        log("已关闭系统代理和 TUN，本地代理仍可用");
+        log(t("已关闭系统代理和 TUN，本地代理仍可用"));
       } else {
         await act("connect");
-        log("已启用代理");
+        log(t("已启用代理"));
         draw();
         await monitor();
       }
@@ -842,23 +883,27 @@ document.addEventListener("click", (event) => {
       const name = state.nodes[Number(id.slice(4))],
         previous = state.current;
       if (reasons(null, settings, state.active, name).some(Boolean))
-        throw Error("节点已屏蔽，请先在避让设置中解除");
+        throw Error(t("节点已屏蔽，请先在避让设置中解除"));
       await act("node", { name });
       let accepted = false;
       try {
         const pair = await check();
         const block = pair.find((r) => r.block);
-        if (block) throw Error(block.block + "，已请求恢复原选择");
+        if (block) throw Error(block.block + t("，已请求恢复原选择"));
         accepted = true;
         log(
-          "已切换至 " +
+          t("已切换至 ") +
             name +
-            (pair.some((r) => r.unverified) ? " · 部分出口未核实" : ""),
+            (pair.some((r) => r.unverified) ? t(" · 部分出口未核实") : ""),
         );
         await monitor(pair);
       } finally {
         if (!accepted && previous) {
-          await act("node", { name: previous }, "正在还原节点 · " + previous);
+          await act(
+            "node",
+            { name: previous },
+            t("正在还原节点 · ") + previous,
+          );
           await monitor().catch((e) => log(e));
         }
       }
@@ -873,9 +918,9 @@ document.addEventListener("click", (event) => {
           {
             names: names.slice(i, i + 8),
           },
-          `正在测速 · 已完成 ${i} / ${names.length}`,
+          `${t("正在测速 · 已完成 ")}${i} / ${names.length}`,
         ))
-          delays.set(item.name, item.ms ? item.ms + " ms" : "超时");
+          delays.set(item.name, item.ms ? item.ms + " ms" : t("超时"));
         if ($("grid")) grid();
       }
     } else if (id === "remove") {
@@ -897,26 +942,26 @@ document.addEventListener("click", (event) => {
         p.id !== state.active &&
         [state.chain.entryId, state.chain.exitId].includes(p.id)
       ) {
-        await act("chain", { links: state.savedChain }, "正在刷新链路");
+        await act("chain", { links: state.savedChain }, t("正在刷新链路"));
         await act("state");
       }
       let pair;
       if (state.active === p.id) {
         try {
-          if (!state.running) throw Error("订阅切换后内核未就绪");
+          if (!state.running) throw Error(t("订阅切换后内核未就绪"));
           pair = await check();
           if (old && old !== p.id && pair.some((r) => r.block))
-            throw Error("新订阅触发了避让规则");
+            throw Error(t("新订阅触发了避让规则"));
         } catch (error) {
           if (old && old !== p.id) {
-            await act("profile", { id: old }, "正在恢复之前的订阅");
-            log("已恢复原订阅");
+            await act("profile", { id: old }, t("正在恢复之前的订阅"));
+            log(t("已恢复原订阅"));
             await monitor().catch((e) => log(e));
           }
           throw error;
         }
       }
-      log("订阅已更新 · " + p.name);
+      log(t("订阅已更新 · ") + p.name);
       await monitor(pair);
     }
   });
@@ -950,7 +995,24 @@ document.addEventListener("change", (e) => {
   if (!key) return;
   if (busy) {
     if (el.type === "checkbox") el.checked = !el.checked;
-    return toast("请等待检测结束");
+    return toast(t("请等待检测结束"));
+  }
+  if (key === "language") {
+    settings.language = el.value;
+    save();
+    setLanguage(settings.language);
+    countries = new Intl.DisplayNames(locale(), { type: "region" });
+    run(
+      async () => {
+        try {
+          await invoke("language", { language: locale() }, state, settings);
+        } catch {
+          toast(t("无法同步托盘语言"));
+        }
+      },
+      { refreshOnError: false },
+    );
+    return;
   }
   if (
     Object.hasOwn(limits, key) ||
@@ -959,7 +1021,7 @@ document.addEventListener("change", (e) => {
     if (el.type === "number" && !el.checkValidity()) {
       el.value = settings[key];
       const [min, max] = limits[key];
-      return toast("请输入 " + min + " 到 " + max + " 之间的整数");
+      return toast(t("请输入 ") + min + t(" 到 ") + max + t(" 之间的整数"));
     }
     settings[key] =
       el.type === "number"
@@ -981,13 +1043,15 @@ document.addEventListener("change", (e) => {
     recalc();
     draw();
     schedule(true);
-    toast(labels[i] + " 智能避让已" + (el.checked ? "开启" : "关闭"));
+    toast(
+      t(labels[i]) + t(" 智能避让已") + (el.checked ? t("开启") : t("关闭")),
+    );
     return;
   }
   if (key === "tun" || key === "system") {
     run(async () => {
       await act(key, { on: true });
-      log("已切换至" + (key === "tun" ? " TUN 模式" : "系统代理"));
+      log(t("已切换至") + (key === "tun" ? t(" TUN 模式") : t("系统代理")));
       draw();
       await monitor();
     });
@@ -1001,7 +1065,7 @@ document.addEventListener("change", (e) => {
     const mode = el.value;
     run(async () => {
       if (key === "mode") await act("mode", { mode });
-      else await act("state", {}, "正在切换代理组");
+      else await act("state", {}, t("正在切换代理组"));
       await monitor();
     });
     return;
@@ -1013,30 +1077,32 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (busy) return toast("当前操作尚未完成");
+  if (busy) return toast(t("当前操作尚未完成"));
   const form = e.target,
     data = Object.fromEntries(new FormData(form));
   await run(async () => {
     await act("import", data);
-    log("订阅导入完成");
+    log(t("订阅导入完成"));
     form.reset();
-    toast("导入成功");
+    toast(t("导入成功"));
     draw();
     await monitor();
   });
 });
 async function loadFile(files) {
-  if (busy) return toast("请等待当前操作结束");
+  if (busy) return toast(t("请等待当前操作结束"));
   await run(
     async () => {
-      progress("正在读取订阅文件");
+      progress(t("正在读取订阅文件"));
       const { name, input } = await readProfile(files);
       if (page !== 2) nav(2);
       const form = $("import");
-      if (form.elements.input.value.trim()) throw Error("请先清空已填入的配置");
+      if (form.elements.input.value.trim())
+        throw Error(t("请先清空已填入的配置"));
       if (!form.elements.name.value.trim()) form.elements.name.value = name;
       form.elements.input.value = input;
-      $("filename").textContent = files[0].name + " · 已读取，请点击导入订阅";
+      $("filename").textContent =
+        files[0].name + t(" · 已读取，请点击导入订阅");
     },
     { refreshOnError: false },
   );
@@ -1058,7 +1124,7 @@ await run(async () => {
     await act("state");
     if (state.running || !state.active) break;
     draw();
-    progress("正在等待内核就绪");
+    progress(t("正在等待内核就绪"));
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
   if (state.running && state.active) {

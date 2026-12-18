@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { shortlist } from "./policy.js";
 export const connected = (s) =>
   !!(s.running && (s.system || s.tun) && s.mode !== "direct");
@@ -122,7 +123,7 @@ export function failureGuard() {
       if (retried[i] !== true || !failed) return false;
       streak[i]++;
       io.log(
-        agents[i] + " 连续重试失败 " + streak[i] + " / " + cfg.failureLimit,
+        agents[i] + t(" 连续重试失败 ") + streak[i] + " / " + cfg.failureLimit,
       );
       return streak[i] >= cfg.failureLimit;
     });
@@ -131,16 +132,16 @@ export function failureGuard() {
     const running = await io.act("inspect", targets(due));
     const active = due.map((on, i) => on && running[i]);
     if (!active.some(Boolean)) {
-      io.log("异常客户端未运行，跳过电源操作");
+      io.log(t("异常客户端未运行，跳过电源操作"));
       return;
     }
-    const power = powerLabels[cfg.powerAction];
+    const power = t(powerLabels[cfg.powerAction]);
     const message =
-      "将断开 VPN，正常退出 " +
+      t("将断开 VPN，正常退出 ") +
       names(active) +
-      "，然后请求系统" +
+      t("，然后请求系统") +
       power +
-      "。请保存工作。";
+      t("。请保存工作。");
     if (!(await countdown(io, cfg.warningSeconds, message))) return;
     await io.act("state");
     if (!eligible()) return;
@@ -151,7 +152,7 @@ export function failureGuard() {
       latest.some((r) => r.status === 429) ||
       !eligible()
     ) {
-      io.log("未确认持续失败，取消断开和电源操作");
+      io.log(t("未确认持续失败，取消断开和电源操作"));
       return;
     }
     const stillRunning = await io.act("inspect", targets(confirmed));
@@ -166,10 +167,10 @@ export function failureGuard() {
       io.current().tun ||
       !io.current().running
     ) {
-      io.log("已停止后续操作");
+      io.log(t("已停止后续操作"));
       return;
     }
-    io.log("VPN 已断开，正在退出 " + names(selected) + " 并请求" + power);
+    io.log(t("VPN 已断开，正在退出 ") + names(selected) + t(" 并请求") + power);
     await io.act("power", { ...targets(selected), operation: cfg.powerAction });
     return true;
   }
@@ -185,16 +186,16 @@ export async function recover(io, initial, settings) {
     results = [];
   async function verify() {
     results = recoveryChecks(await check(), settings);
-    if (stopped()) throw Error("已取消");
+    if (stopped()) throw Error(t("已取消"));
     if (results.some((r) => r.status === 429))
-      throw Error("服务限流，暂停恢复");
-    if (!online()) throw Error("本机离线，暂停恢复");
+      throw Error(t("服务限流，暂停恢复"));
+    if (!online()) throw Error(t("本机离线，暂停恢复"));
     blocked = results.some((r) => r.block);
     unverified = results.some((r) => r.unverified);
     return results.every(reachable) && (!undo.length || !unverified);
   }
   async function step(label, op, params, restore) {
-    if (stopped()) throw Error("已取消");
+    if (stopped()) throw Error(t("已取消"));
     log(label);
     try {
       await act(op, params);
@@ -214,10 +215,10 @@ export async function recover(io, initial, settings) {
       affected.length &&
       affected.every((r) => r.route?.length && !r.route.includes(state.group))
     ) {
-      log("异常服务未经过所选代理组，跳过该组");
+      log(t("异常服务未经过所选代理组，跳过该组"));
       return false;
     }
-    log("测速并筛选节点 · " + state.group);
+    log(t("测速并筛选节点 · ") + state.group);
     const nodes = await shortlist(
       io,
       settings,
@@ -231,7 +232,7 @@ export async function recover(io, initial, settings) {
         size = undo.length,
         group = state.group;
       if (
-        await step("试用 " + name, "node", { name, group }, () =>
+        await step(t("试用 ") + name, "node", { name, group }, () =>
           act("node", { name: old, group }),
         )
       )
@@ -250,7 +251,7 @@ export async function recover(io, initial, settings) {
     if (
       !blocked &&
       !initial.tun &&
-      (await step("启用 TUN", "tun", { on: true }, () =>
+      (await step(t("启用 TUN"), "tun", { on: true }, () =>
         initial.system
           ? act("system", { on: true })
           : act("tun", { on: false }),
@@ -265,25 +266,25 @@ export async function recover(io, initial, settings) {
     ) {
       const before = undo.length;
       if (
-        await step("切换备用订阅", "profile", { id: settings.backup }, () =>
+        await step(t("切换备用订阅"), "profile", { id: settings.backup }, () =>
           act("profile", { id: initial.active }),
         )
       )
         return true;
       if (undo.length > before && (await tryNodes(io.current()))) return true;
-    } else log("没有可用的备用订阅");
+    } else log(t("没有可用的备用订阅"));
     if (blocked || unverified) {
-      log("出口受限或未核实，跳过客户端重启");
+      log(t("出口受限或未核实，跳过客户端重启"));
       return false;
     }
     if (webOnly || desktopHealthy(results)) {
-      log("仅网页异常，跳过客户端重启");
+      log(t("仅网页异常，跳过客户端重启"));
       return false;
     }
     if (!settings.restart || stopped()) return false;
     const { restartMinutes, warningSeconds } = recoverySettings(settings);
     if (Date.now() - settings.lastRestart < restartMinutes * 60000) {
-      log("距离上次重开不足 " + restartMinutes + " 分钟");
+      log(t("距离上次重开不足 ") + restartMinutes + t(" 分钟"));
       return false;
     }
     const failed = failures(results).map((on, i) => on && originalFailures[i]);
@@ -292,9 +293,9 @@ export async function recover(io, initial, settings) {
       !(await countdown(
         io,
         warningSeconds,
-        "将请求 " +
+        t("将请求 ") +
           names(failed) +
-          " 正常退出并重新打开，可能中断任务。请保存工作。",
+          t(" 正常退出并重新打开，可能中断任务。请保存工作。"),
       ))
     )
       return false;
@@ -333,7 +334,7 @@ export async function recover(io, initial, settings) {
           failed = true;
         }
       }
-      log(failed ? "部分配置未能还原，请手动检查" : "已还原原连接");
+      log(failed ? t("部分配置未能还原，请手动检查") : t("已还原原连接"));
       await check().catch(() => {});
     }
   }

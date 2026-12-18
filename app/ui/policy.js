@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { services } from "./regions.js";
 export const identity = (id, name) => JSON.stringify([id, name]);
 // Older preferences hold only the first two slots. Never share a mutable list across services.
@@ -69,11 +70,11 @@ export function agentAvoidance() {
 }
 
 export function uncertainty(exit, i) {
-  if (exit?.paths?.[i] === "split") return "检测与服务分流";
+  if (exit?.paths?.[i] === "split") return t("检测与服务分流");
   const geo = exit?.[services[i].source];
-  if (!geo?.ip) return "出口未知";
-  if (exit.paths?.[i] !== "matched") return "线路未核实";
-  if (!geo.country) return "地区未知";
+  if (!geo?.ip) return t("出口未知");
+  if (exit.paths?.[i] !== "matched") return t("线路未核实");
+  if (!geo.country) return t("地区未知");
   return "";
 }
 export function reasons(exit, settings, id, name) {
@@ -85,16 +86,16 @@ export function reasons(exit, settings, id, name) {
         (n) => n && settings.banned[i].includes(identity(id, n)),
       )
     )
-      return "节点已屏蔽";
+      return t("节点已屏蔽");
     if (i === 1 && exit?.agentRefusal?.scope === "matched") {
       const code = exit.agentRefusal.country;
-      return "Antigravity 地区被拒" + (code ? " · " + code : "");
+      return t("Antigravity 地区被拒") + (code ? " · " + code : "");
     }
     if (!geo) return "";
-    if (settings.ips[i].includes(geo.ip)) return "IP 已屏蔽";
+    if (settings.ips[i].includes(geo.ip)) return t("IP 已屏蔽");
     if (!geo.country) return "";
     if (!services[i].regions.has(geo.country))
-      return services[i].label + " 地区受限";
+      return t(services[i].label) + t(" 地区受限");
     return "";
   });
 }
@@ -126,11 +127,11 @@ export async function shortlist(io, settings, id, names, exclude = "") {
         batch.push(pool[index]);
     }
     if (!batch.length) break;
-    if (io.stopped()) throw Error("已取消");
+    if (io.stopped()) throw Error(t("已取消"));
     const measured = await io.act("measure", { names: batch });
     ranked.push(...measured.filter((row) => row.ms > 0));
   }
-  if (io.stopped()) throw Error("已取消");
+  if (io.stopped()) throw Error(t("已取消"));
   return ranked
     .sort((a, b) => a.ms - b.ms)
     .slice(0, 3)

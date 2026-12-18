@@ -1,9 +1,10 @@
+import { t } from "./i18n.js";
 import { decodeChain } from "./chain.js";
 const call = async (name, args = {}) => {
   try {
     return await window.__TAURI__.core.invoke(name, args);
   } catch (e) {
-    throw Error(e?.detail || e?.message || String(e));
+    throw Error(t(e?.detail || e?.message || String(e)));
   }
 };
 const plugin = (name, args) => call("plugin:mihomo|" + name, args);
@@ -97,7 +98,7 @@ async function selectProfile(id) {
     profiles: { current: id },
   });
   if (result?.status !== "valid")
-    throw Error("订阅未能应用，请检查配置或稍后再试");
+    throw Error(t("订阅未能应用，请检查配置或稍后再试"));
 }
 async function measure(state, names) {
   return Promise.all(
@@ -137,8 +138,8 @@ async function selectAccess(target, state, settings) {
     )
       throw Error(
         target === "tun"
-          ? "TUN 未就绪，请检查系统服务和权限"
-          : "连接方式未生效",
+          ? t("TUN 未就绪，请检查系统服务和权限")
+          : t("连接方式未生效"),
       );
     return current;
   } catch (error) {
@@ -147,7 +148,7 @@ async function selectAccess(target, state, settings) {
       await patch(access(previous));
       if (direct) await call("patch_clash_mode", { payload: "direct" });
     } catch {
-      throw Error("无法还原连接方式，请检查系统代理和 TUN 状态");
+      throw Error(t("无法还原连接方式，请检查系统代理和 TUN 状态"));
     }
     throw error;
   }
@@ -155,6 +156,8 @@ async function selectAccess(target, state, settings) {
 export async function invoke(op, args, state, settings) {
   const { id, name, input } = args;
   switch (op) {
+    case "language":
+      return patch({ language: args.language });
     case "check":
       return call("net_check");
     case "measure":
@@ -188,9 +191,9 @@ export async function invoke(op, args, state, settings) {
       return patch({ netswitch_chain: args.links });
     case "node":
       if (!state.group || state.mode === "direct")
-        throw Error("请先选择规则或全局模式及手动代理组");
+        throw Error(t("请先选择规则或全局模式及手动代理组"));
       if (args.group && state.group !== args.group)
-        throw Error("代理组已改变，请重新检测");
+        throw Error(t("代理组已改变，请重新检测"));
       await call("switch_proxy_node", {
         groupName: state.group,
         proxyName: name,
@@ -207,7 +210,7 @@ export async function invoke(op, args, state, settings) {
       await call("patch_clash_mode", { payload: args.mode });
       break;
     case "connect":
-      if (!state.active) throw Error("请先选择订阅");
+      if (!state.active) throw Error(t("请先选择订阅"));
       if (!state.running) await call("restart_core");
       return selectAccess(state.tun ? "tun" : "system", state, settings);
     case "disconnect":
@@ -226,8 +229,9 @@ export async function invoke(op, args, state, settings) {
       const text = input.trim(),
         remote = text.startsWith("https://");
       if (!text || new TextEncoder().encode(text).length > 8388608)
-        throw Error("配置为空或超过 8 MiB");
-      if (remote && /[\r\n]/.test(text)) throw Error("请输入单个 HTTPS 链接");
+        throw Error(t("配置为空或超过 8 MiB"));
+      if (remote && /[\r\n]/.test(text))
+        throw Error(t("请输入单个 HTTPS 链接"));
       const item = remote
         ? {
             type: "remote",
@@ -250,7 +254,7 @@ export async function invoke(op, args, state, settings) {
       break;
     }
     default:
-      throw Error("未知操作");
+      throw Error(t("未知操作"));
   }
   return snapshot(settings.group);
 }
