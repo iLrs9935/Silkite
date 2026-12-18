@@ -1,6 +1,6 @@
 import { t } from "./i18n.js";
 import { decodeChain } from "./chain.js";
-const call = async (name, args = {}) => {
+export const call = async (name, args = {}) => {
   try {
     return await window.__TAURI__.core.invoke(name, args);
   } catch (e) {

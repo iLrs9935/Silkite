@@ -21,7 +21,14 @@ import {
   reachable,
   recoveryChecks,
 } from "./recovery.js";
-import { invoke } from "./verge.js";
+import {
+  prepareTunnel,
+  changeService,
+  serviceAction,
+  serviceLabels,
+  serviceStatus,
+} from "./system-service.js";
+import { call, invoke } from "./verge.js";
 import { candidates, enableChain, disableChain, usingChain } from "./chain.js";
 import { trafficMeter } from "./traffic.js";
 const $ = (id) => document.getElementById(id);
@@ -207,6 +214,7 @@ function log(message) {
 }
 function nav(i) {
   page = i;
+  if (page === 4) refreshService();
   search = "";
   offset = 0;
   draw();
@@ -488,6 +496,77 @@ function powerNote() {
   );
 }
 
+let runtime,
+  probeId = 0;
+async function refreshService() {
+  const id = ++probeId;
+  const result = await call("get_runtime_state").catch(() => ({}));
+  if (id !== probeId) return;
+  runtime = result;
+  if ($("service-panel")) $("service-panel").innerHTML = servicePanel();
+}
+function servicePanel() {
+  const action = serviceAction(runtime);
+  const controls = action ? [action] : [];
+  if (runtime?.serviceUsable && !controls.includes("reinstall"))
+    controls.push("reinstall");
+  if (["ready", "unavailable", "versionMismatch"].includes(runtime?.service))
+    controls.push("uninstall");
+  return `<div class="line"><div><h3>${t("系统服务")} · <span aria-live="polite">${serviceStatus(runtime)}</span></h3>
+  <p>${t("服务用于开启 TUN，与 Clash Verge 共用。")}</p></div>
+  ${button("svc-refresh", t("检查状态"), "", busy)}</div>
+  <div class="actions">${controls.map((k) => button("svc-" + k, t(serviceLabels[k]), k === "uninstall" ? "danger" : k === action ? "primary" : "", busy)).join("")}</div>`;
+}
+function askService(action, current, tunnel = false) {
+  const dialog = $("service-dialog");
+  dialog.returnValue = "";
+  $("service-title").textContent = tunnel
+    ? serviceStatus(current)
+    : t(serviceLabels[action]) + " · Silkite";
+  $("service-note").textContent =
+    t(
+      action === "uninstall"
+        ? "卸载共用服务会影响 Clash Verge，并可能关闭 TUN。继续吗？"
+        : "系统可能请求管理员授权。切换共用服务会重启内核，网络可能短暂中断。",
+    ) + (tunnel ? " " + t("完成后将自动开启 TUN。") : "");
+  const ok = $("service-confirm");
+  ok.textContent = t(serviceLabels[action]);
+  ok.className = action === "uninstall" ? "danger" : "primary";
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "confirm"),
+      { once: true },
+    );
+    dialog.showModal();
+  });
+}
+async function manageService(action) {
+  progress(t("正在处理系统服务，请留意授权窗口"));
+  try {
+    await changeService(call, action);
+    await act("state");
+    log(t("系统服务已更新"));
+    toast(t("系统服务已更新"));
+  } finally {
+    await refreshService();
+  }
+}
+async function manualTunnel() {
+  progress(t("正在检查系统服务"));
+  if (
+    !(await prepareTunnel(
+      call,
+      (a, s) => askService(a, s, true),
+      manageService,
+    ))
+  )
+    return;
+  await act("tun", { on: true, prepared: true });
+  log(t("已切换至") + t(" TUN 模式"));
+  draw();
+  await monitor();
+}
 function preferences() {
   return `<div class="panel"><div class="line"><label for="language">${t("语言")}</label>
  <select id="language" data-key="language" ${busy ? "disabled" : ""}><option value="">${t("跟随系统")}</option>${Object.entries(
@@ -498,6 +577,7 @@ function preferences() {
        `<option value="${key}" lang="${key}" ${settings.language === key ? "selected" : ""}>${name}</option>`,
    )
    .join("")}</select></div></div>
+ <div class="panel" id="service-panel">${servicePanel()}</div>
  <div class="panel"><div class="line"><div><h3>${t("运行模式和代理组")}</h3><p>${t("恢复时使用选中的手动代理组。请确认订阅规则经过该组。")}</p></div></div>${switches()}
  <div class="line"><div><h3>${t("自动恢复")}</h3><p>${t("连接或配置变更后立即检测，连接期间每分钟复查。连续两次异常才会修复，定时修复间隔至少 10 分钟。关闭后，配置变更仍会检测。")}</p></div>${toggle("auto", "", settings.auto)}</div>
  <div class="line"><div><h3>${t("备用订阅")}</h3><p>${t("先尝试三个节点，再开 TUN，最后切换订阅。")}</p></div><select aria-label="${t("备用订阅")}" data-key="backup" ${busy ? "disabled" : ""}><option value="">${t("跳过")}</option>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${settings.backup === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
@@ -601,6 +681,7 @@ function operation(op, { on, id, name }) {
 async function act(op, args = {}, label = operation(op, args)) {
   if (op === "power") stopButton.hidden = true;
   progress(label);
+  if (op === "tun" && args.on && !args.prepared) await prepareTunnel(call);
   const data = await invoke(op, args, state, settings);
   if (op === "node") {
     state = { ...state, current: data.current };
@@ -806,6 +887,13 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (busy) return;
+  if (id.startsWith("svc-"))
+    return run(async () => {
+      await refreshService();
+      const action = id.slice(4);
+      if (action !== "refresh" && (await askService(action, runtime)))
+        await manageService(action);
+    });
   if (id === "swap" && chainDraft) {
     chainDraft = { entry: chainDraft.exit, exit: chainDraft.entry };
     draw();
@@ -874,6 +962,15 @@ document.addEventListener("click", (event) => {
         pendingEdit = false;
         log(t("已关闭系统代理和 TUN，本地代理仍可用"));
       } else {
+        if (
+          state.tun &&
+          !(await prepareTunnel(
+            call,
+            (a, s) => askService(a, s, true),
+            manageService,
+          ))
+        )
+          return;
         await act("connect");
         log(t("已启用代理"));
         draw();
@@ -1048,10 +1145,11 @@ document.addEventListener("change", (e) => {
     );
     return;
   }
-  if (key === "tun" || key === "system") {
+  if (key === "tun") return run(manualTunnel);
+  if (key === "system") {
     run(async () => {
       await act(key, { on: true });
-      log(t("已切换至") + (key === "tun" ? t(" TUN 模式") : t("系统代理")));
+      log(t("已切换至") + t("系统代理"));
       draw();
       await monitor();
     });
@@ -1076,6 +1174,7 @@ document.addEventListener("change", (e) => {
   schedule(true);
 });
 document.addEventListener("submit", async (e) => {
+  if (e.target.method === "dialog") return;
   e.preventDefault();
   if (busy) return toast(t("当前操作尚未完成"));
   const form = e.target,
@@ -1173,7 +1272,29 @@ for (const name of [
     ?.listen("verge://refresh-" + name, () => schedule())
     .catch(() => {});
 }
-window.addEventListener("focus", () => schedule());
+let requestTimer;
+async function takeTunnelRequest() {
+  clearTimeout(requestTimer);
+  if (busy || document.querySelector("dialog[open]")) {
+    requestTimer = setTimeout(takeTunnelRequest, 400);
+    return;
+  }
+  if (await call("take_tun_request").catch(() => false)) {
+    if (busy) return toast(t("服务状态已变化，请重新检查"));
+    run(async () => {
+      await act("state");
+      if (!state.tun) await manualTunnel();
+    });
+  }
+}
+window.__TAURI__?.event
+  ?.listen("silkite://tun-request", takeTunnelRequest)
+  .then(takeTunnelRequest)
+  .catch(() => {});
+window.addEventListener("focus", () => {
+  if (page === 4 && !busy) refreshService();
+  schedule();
+});
 setInterval(() => {
   if (
     !busy &&

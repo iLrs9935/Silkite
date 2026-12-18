@@ -917,3 +917,93 @@ test("a region refusal switches nodes without restarting clients or triggering a
   assert.equal(await recover(io, initial, settings), true);
   assert.deepEqual(sequence, ["C"]);
 });
+
+import {
+  prepareTunnel,
+  changeService,
+  serviceAction,
+} from "../app/ui/system-service.js";
+const missingService = {
+  service: "notInstalled",
+  mode: "Sidecar",
+  serviceUsable: false,
+};
+const activeService = {
+  service: "ready",
+  mode: "Service",
+  serviceUsable: true,
+};
+
+test("manual TUN cancellation and unattended recovery do not elevate or patch", async () => {
+  const calls = [];
+  const call = async (n) => {
+    calls.push(n);
+    return missingService;
+  };
+  assert.equal(await prepareTunnel(call, async () => false), false);
+  await assert.rejects(prepareTunnel(call), /跳过 TUN/);
+  assert.deepEqual(calls, ["get_runtime_state", "get_runtime_state"]);
+});
+test("install only after consent, restart and verify the service core", async () => {
+  const calls = [];
+  let state = missingService;
+  const call = async (n) => {
+    calls.push(n);
+    if (n === "get_runtime_state") return state;
+    if (n === "install_service") return { status: "installed" };
+    if (n === "restart_core") state = activeService;
+  };
+  assert.ok(
+    await prepareTunnel(
+      call,
+      async (a) => {
+        assert.equal(a, "install");
+        calls.push("consent");
+        return true;
+      },
+      (a) => changeService(call, a),
+    ),
+  );
+  assert.deepEqual(calls, [
+    "get_runtime_state",
+    "consent",
+    "get_runtime_state",
+    "install_service",
+    "restart_core",
+    "get_runtime_state",
+  ]);
+});
+test("service, elevated sidecar, inactive and damaged service states", async () => {
+  for (const s of [activeService, { ...missingService, isAdmin: true }])
+    assert.ok(await prepareTunnel(async () => s));
+  assert.equal(
+    serviceAction({ ...activeService, mode: "Sidecar" }),
+    "activate",
+  );
+  for (const service of ["unavailable", "versionMismatch"])
+    assert.equal(serviceAction({ service }), "reinstall");
+  await assert.rejects(
+    prepareTunnel(async () => ({ service: "unknown" })),
+    /无法确认/,
+  );
+});
+test("denied elevation, sidecar fallback and failed restart never authorize TUN", async () => {
+  for (const outcome of ["denied", "sidecar", "installed"]) {
+    const call = async (n) => {
+      if (n === "get_runtime_state") return missingService;
+      if (outcome === "denied") throw Error("denied");
+      return { status: outcome };
+    };
+    await assert.rejects(changeService(call, "install"), /denied|未能接管/);
+  }
+});
+test("uninstall verifies removal, stale install actions are rejected", async () => {
+  let current = activeService;
+  const call = async (n) => {
+    if (n === "get_runtime_state") return current;
+    assert.equal(n, "uninstall_service");
+    current = missingService;
+  };
+  await assert.rejects(changeService(call, "install"), /状态已变化/);
+  assert.equal(await changeService(call, "uninstall"), missingService);
+});

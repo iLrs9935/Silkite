@@ -114,6 +114,16 @@
       <p id="warning-message"></p>
       <button id="cancel" class="primary">取消本次恢复</button>
     </dialog>
+    <dialog id="service-dialog" aria-labelledby="service-title" aria-describedby="service-note">
+      <form method="dialog">
+        <h2 id="service-title"></h2>
+        <p id="service-note"></p>
+        <div class="actions">
+          <button value="cancel" autofocus data-i18n="取消">取消</button>
+          <button value="confirm" id="service-confirm" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="remove">
       <h2 data-i18n="移除本地订阅？">移除本地订阅？</h2>
       <p data-i18n="本地节点和订阅链接将一起删除，无法撤销。">

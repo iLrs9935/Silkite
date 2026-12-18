@@ -1,0 +1,84 @@
+--- a/src-tauri/src/cmd/system.rs
++++ b/src-tauri/src/cmd/system.rs
+@@ -7,6 +7,7 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn get_runtime_state() -> Result<RunStateView, String> {
++    RUN_STATE.observe_current_health().await;
+     Ok(RUN_STATE.settled().await.to_view())
+ }
+ 
+@@ -15,3 +16,32 @@
+ pub async fn get_pending_failures() -> Vec<PendingFailure> {
+     notification::pending_failures()
+ }
++
++// A tray click can create the webview before its event listeners are registered.
++static TUN_REQUEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++#[tauri::command]
++#[specta::specta]
++pub fn take_tun_request() -> bool {
++    TUN_REQUEST.swap(false, std::sync::atomic::Ordering::AcqRel)
++}
++
++pub(crate) async fn request_tun_toggle() -> Option<bool> {
++    use crate::utils::window_manager::WindowManager;
++    use tauri::Emitter as _;
++
++    let enabled = crate::config::Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
++    if !enabled {
++        RUN_STATE.observe_current_health().await;
++        let state = RUN_STATE.settled().await;
++        if !state.is_admin && (!state.service_usable() || !matches!(state.mode, crate::core::manager::RunningMode::Service)) {
++            TUN_REQUEST.store(true, std::sync::atomic::Ordering::Release);
++            WindowManager::show_main_window().await;
++            if let Some(window) = WindowManager::get_main_window() {
++                let _ = window.emit("silkite://tun-request", ());
++            }
++            return None;
++        }
++    }
++    Some(crate::feat::toggle_tun_mode(None).await)
++}
+--- a/src-tauri/src/ipc.rs
++++ b/src-tauri/src/ipc.rs
+@@ -29,6 +29,7 @@
+             cmd::get_pending_failures,
+             cmd::get_sidecar_failure,
+             cmd::entry_lightweight_mode,
++            cmd::take_tun_request,
+             cmd::install_service,
+             cmd::uninstall_service,
+             cmd::reinstall_service,
+--- a/src-tauri/src/core/tray/mod.rs
++++ b/src-tauri/src/core/tray/mod.rs
+@@ -883,7 +883,7 @@
+                     let _ = feat::toggle_system_proxy().await;
+                 }
+                 TrayAction::TunMode => {
+-                    let _ = feat::toggle_tun_mode(None).await;
++                    let _ = crate::cmd::request_tun_toggle().await;
+                 }
+                 TrayAction::MainWindow => {
+                     if !lightweight::exit_lightweight_mode().await {
+@@ -926,7 +926,7 @@
+                 let _ = feat::toggle_system_proxy().await;
+             }
+             MenuIds::TUN_MODE => {
+-                feat::toggle_tun_mode(None).await;
++                let _ = crate::cmd::request_tun_toggle().await;
+             }
+             MenuIds::CLOSE_ALL_CONNECTIONS => {
+                 if let Err(err) = handle::Handle::mihomo().close_all_connections().await {
+--- a/src-tauri/src/core/hotkey.rs
++++ b/src-tauri/src/core/hotkey.rs
+@@ -158,7 +158,7 @@
+             }
+             HotkeyFunction::ToggleTunMode => {
+                 AsyncHandler::spawn(async move || {
+-                    let is_tun_enable = feat::toggle_tun_mode(None).await;
++                    let Some(is_tun_enable) = crate::cmd::request_tun_toggle().await else { return };
+                     notify_event(NotificationEvent::TunModeToggled(is_tun_enable)).await;
+                 });
+             }

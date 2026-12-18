@@ -1,4 +1,86 @@
 export const messages = {
+  系统服务已更新: [
+    "System service updated",
+    "サービスを更新しました",
+    "시스템 서비스 업데이트 완료",
+  ],
+  "正在处理系统服务，请留意授权窗口": [
+    "Updating service. Watch for a permission prompt.",
+    "サービスを更新中です。認証画面をご確認ください。",
+    "서비스 업데이트 중입니다. 권한 요청을 확인하세요.",
+  ],
+  "完成后将自动开启 TUN。": [
+    "TUN will turn on automatically afterward.",
+    "完了後に TUN が自動で有効になります。",
+    "완료되면 TUN이 자동으로 켜집니다.",
+  ],
+  "系统可能请求管理员授权。切换共用服务会重启内核，网络可能短暂中断。": [
+    "You may need administrator approval. Switching the shared service restarts the core and may briefly interrupt your connection.",
+    "管理者の承認が必要な場合があります。共用サービスの切り替えでコアが再起動し、一時的に通信が切れることがあります。",
+    "관리자 승인이 필요할 수 있습니다. 공유 서비스 전환 시 코어가 재시작되어 연결이 잠시 끊길 수 있습니다.",
+  ],
+  "卸载共用服务会影响 Clash Verge，并可能关闭 TUN。继续吗？": [
+    "Removing this shared service affects Clash Verge and may disable TUN. Continue?",
+    "共用サービスを削除すると Clash Verge に影響し、TUN が無効になる場合があります。続けますか？",
+    "공유 서비스를 제거하면 Clash Verge에 영향을 주고 TUN이 꺼질 수 있습니다. 계속할까요?",
+  ],
+  检查状态: ["Check status", "状態を確認", "상태 확인"],
+  "服务用于开启 TUN，与 Clash Verge 共用。": [
+    "TUN uses this service, shared with Clash Verge.",
+    "TUN 用のサービスは Clash Verge と共用です。",
+    "TUN용 서비스는 Clash Verge와 공유합니다.",
+  ],
+  系统服务: ["System service", "システムサービス", "시스템 서비스"],
+  "自动恢复已跳过 TUN，请在偏好设置中启用系统服务": [
+    "Recovery skipped TUN. Enable the service in Preferences.",
+    "自動復旧で TUN をスキップしました。設定でサービスを有効にしてください。",
+    "자동 복구에서 TUN을 건너뛰었습니다. 설정에서 서비스를 활성화하세요.",
+  ],
+  "服务未能接管内核，请检查系统授权": [
+    "The service could not start the core. Check system permissions.",
+    "サービスがコアを起動できません。権限を確認してください。",
+    "서비스가 코어를 시작할 수 없습니다. 권한을 확인하세요.",
+  ],
+  "服务状态已变化，请重新检查": [
+    "Service status changed. Check again.",
+    "サービスの状態が変わりました。再確認してください。",
+    "서비스 상태가 변경되었습니다. 다시 확인하세요.",
+  ],
+  无法确认服务状态: [
+    "Could not verify service status",
+    "サービスの状態を確認できません",
+    "서비스 상태 확인 실패",
+  ],
+  系统服务不可用: [
+    "Service unavailable",
+    "サービスが利用できません",
+    "서비스 사용 불가",
+  ],
+  服务版本不匹配: [
+    "Service version mismatch",
+    "サービスのバージョンが一致しません",
+    "서비스 버전 불일치",
+  ],
+  系统服务未安装: [
+    "System service not installed",
+    "システムサービス未導入",
+    "시스템 서비스 미설치",
+  ],
+  "服务已就绪，内核尚未接入": [
+    "Ready, core not connected",
+    "サービス待機中、コア未接続",
+    "서비스 준비됨, 코어 연결 안 됨",
+  ],
+  服务运行中: ["Running", "実行中", "실행 중"],
+  正在检查系统服务: [
+    "Checking system service",
+    "サービスを確認中",
+    "서비스 확인 중",
+  ],
+  卸载服务: ["Uninstall service", "サービスを削除", "서비스 제거"],
+  启用服务: ["Activate service", "サービスを有効化", "서비스 활성화"],
+  重新安装: ["Reinstall", "再インストール", "다시 설치"],
+  一键安装: ["Install now", "インストール", "설치"],
   请先选择可用的手动代理组: [
     "Select an available manual proxy group first",
     "利用可能な手動プロキシグループを選択してください",
