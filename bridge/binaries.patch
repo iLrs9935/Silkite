@@ -1,0 +1,85 @@
+diff --git a/src-tauri/packages/linux/pre-remove.sh b/src-tauri/packages/linux/pre-remove.sh
+index e12e68d..d698b96 100644
+--- a/src-tauri/packages/linux/pre-remove.sh
++++ b/src-tauri/packages/linux/pre-remove.sh
+@@ -4,9 +4,9 @@
+ . /etc/os-release
+ 
+ if [ "$ID" = "deepin" ]; then
+-    if [ -f "/usr/share/applications/clash-verge.desktop" ]; then
++    if [ -f "/usr/share/applications/silkite.desktop" ]; then
+         echo "Removing deepin desktop file"
+-        rm -vf "/usr/share/applications/clash-verge.desktop"
++        rm -vf "/usr/share/applications/silkite.desktop"
+     fi
+ fi
+ 
+diff --git a/src-tauri/src/utils/init.rs b/src-tauri/src/utils/init.rs
+index d0ba10f..4c3480a 100644
+--- a/src-tauri/src/utils/init.rs
++++ b/src-tauri/src/utils/init.rs
+@@ -557,8 +557,8 @@ pub fn init_scheme() -> Result<()> {
+ 
+     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+     let (clash, _) = hkcu.create_subkey("Software\\Classes\\Clash")?;
+-    clash.set_value("", &"Clash Verge")?;
+-    clash.set_value("URL Protocol", &"Clash Verge URL Scheme Protocol")?;
++    clash.set_value("", &"Silkite")?;
++    clash.set_value("URL Protocol", &"Silkite URL Scheme Protocol")?;
+     let (default_icon, _) = hkcu.create_subkey("Software\\Classes\\Clash\\DefaultIcon")?;
+     default_icon.set_value("", &app_exe)?;
+     let (command, _) = hkcu.create_subkey("Software\\Classes\\Clash\\Shell\\Open\\Command")?;
+@@ -568,13 +568,18 @@ pub fn init_scheme() -> Result<()> {
+ }
+ #[cfg(target_os = "linux")]
+ pub fn init_scheme() -> Result<()> {
+-    const DESKTOP_FILE: &str = "clash-verge.desktop";
++    // Deepin renames the launcher in post-install.sh.
++    let desktop_file = if std::path::Path::new("/usr/share/applications/silkite.desktop").is_file() {
++        "silkite.desktop"
++    } else {
++        "Silkite.desktop"
++    };
+ 
+     for scheme in DEEP_LINK_SCHEMES {
+         let handler = format!("x-scheme-handler/{scheme}");
+         let output = std::process::Command::new("xdg-mime")
+             .arg("default")
+-            .arg(DESKTOP_FILE)
++            .arg(desktop_file)
+             .arg(&handler)
+             .output()?;
+         if !output.status.success() {
+@@ -585,7 +590,7 @@ pub fn init_scheme() -> Result<()> {
+         }
+     }
+ 
+-    crate::utils::linux::mime::ensure_mimeapps_entries(DESKTOP_FILE, DEEP_LINK_SCHEMES)?;
++    crate::utils::linux::mime::ensure_mimeapps_entries(desktop_file, DEEP_LINK_SCHEMES)?;
+     Ok(())
+ }
+ #[cfg(target_os = "macos")]
+diff --git a/src-tauri/tauri.linux.conf.json b/src-tauri/tauri.linux.conf.json
+index 166faf2..47a8419 100644
+--- a/src-tauri/tauri.linux.conf.json
++++ b/src-tauri/tauri.linux.conf.json
+@@ -1,6 +1,7 @@
+ {
+   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+   "identifier": "io.github.clash-verge-rev.clash-verge-rev",
++  "mainBinaryName": "silkite",
+   "bundle": {
+     "targets": ["deb", "rpm"],
+     "linux": {
+diff --git a/src-tauri/tauri.windows.conf.json b/src-tauri/tauri.windows.conf.json
+index 4ca9c66..594ad12 100644
+--- a/src-tauri/tauri.windows.conf.json
++++ b/src-tauri/tauri.windows.conf.json
+@@ -1,6 +1,7 @@
+ {
+   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+   "identifier": "io.github.clash-verge-rev.clash-verge-rev",
++  "mainBinaryName": "Silkite",
+   "bundle": {
+     "targets": ["nsis"],
+     "windows": {

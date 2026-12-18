@@ -32,7 +32,7 @@ const git = (...args) =>
   run("git", args, { encoding: "utf8", stdio: "pipe" }).trim();
 if (git("rev-parse", "HEAD") !== revision)
   throw Error("Unexpected Verge revision");
-for (const filename of ["verge.patch", "packaging.patch"]) {
+for (const filename of ["verge.patch", "packaging.patch", "binaries.patch"]) {
   const patch = path.join(root, "bridge", filename);
   try {
     git("apply", "--reverse", "--check", patch);
