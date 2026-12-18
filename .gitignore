@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.cache/
+.DS_Store
+*.log
+.env*
+src-tauri/target/
+src-tauri/gen/
+src-tauri/bin/
+src-tauri/icons/android/
+src-tauri/icons/ios/
+src-tauri/icons/Square*
+src-tauri/icons/StoreLogo.png

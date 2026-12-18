@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Silkite</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><img src="mark.svg" alt="" /><span>Silkite</span></div>
+      <nav id="nav" aria-label="页面"></nav>
+      <div class="foot">
+        <span class="dot" id="dot"></span>
+        <div>
+          <strong id="engine">未启动</strong
+          ><small id="version">Verge 2.6.0</small>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <small id="kicker">OVERVIEW</small>
+          <h1 id="title">连接</h1>
+        </div>
+        <div id="headAction"></div>
+        <div id="activity" hidden>
+          <div class="tide" role="status" aria-atomic="true">
+            <svg viewBox="0 0 80 32" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="fade">
+                  <stop stop-color="white" stop-opacity="0" />
+                  <stop offset=".17" stop-color="white" />
+                  <stop offset=".83" stop-color="white" />
+                  <stop offset="1" stop-color="white" stop-opacity="0" />
+                </linearGradient>
+                <mask id="shore">
+                  <rect width="80" height="32" fill="url(#fade)" />
+                </mask>
+              </defs>
+              <g mask="url(#shore)" stroke-width="2">
+                <path
+                  stroke="#fce2b7"
+                  d="M0 16 q8 -14 16 0 t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0"
+                />
+                <path
+                  stroke="#7bbce1"
+                  d="M0 16 c12 10 16 10 28 0 s16 -10 28 0 16 10 28 0 16 -10 28 0 16 10 28 0"
+                />
+                <path
+                  stroke="#00e2b4"
+                  d="M0 16 c14 -16 18 -16 32 0 s18 16 32 0 18 -16 32 0 18 16 32 0 18 -16 32 0"
+                />
+              </g>
+            </svg>
+            <span id="progress"></span>
+          </div>
+          <button type="button" data-act="stop" class="danger" hidden>
+            停止恢复
+          </button>
+        </div>
+      </header>
+      <section id="view"></section>
+    </main>
+    <dialog
+      id="joke"
+      aria-labelledby="joke-text"
+      aria-describedby="joke-comment"
+    >
+      <h2 id="joke-text" lang="en">
+        Your VPN has been suspended. <span class="croissant">🥐</span>
+      </h2>
+      <p id="joke-comment">
+        <strong>Claude 本人的评价：</strong>那个弹窗能不能在
+        <em>suspended</em> 后面加一个小小的
+        🥐？好歹让大家知道，被封的是只可颂&nbsp;🐰
+      </p>
+      <button type="button" aria-label="关闭" autofocus>
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <path d="M6 6L18 18M6 18L18 6" />
+        </svg>
+      </button>
+    </dialog>
+    <dialog
+      id="warning"
+      aria-labelledby="warning-title"
+      aria-describedby="warning-message"
+    >
+      <h2 id="warning-title"><span id="count"></span> 秒后复测并执行</h2>
+      <p id="warning-message"></p>
+      <button id="cancel" class="primary">取消本次恢复</button>
+    </dialog>
+    <dialog id="remove">
+      <h2>移除本地订阅？</h2>
+      <p>本地节点和订阅链接将一起删除，无法撤销。</p>
+      <div class="actions">
+        <button data-act="keep">取消</button
+        ><button data-act="remove" class="danger">确认移除</button>
+      </div>
+    </dialog>
+    <output id="toast" role="status"></output>
+  </body>
+</html>

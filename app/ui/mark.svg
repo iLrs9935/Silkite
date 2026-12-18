@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <title>Silkite</title>
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fff5e5"/><stop offset="1" stop-color="#ffdfb0"/>
+    </linearGradient>
+    <linearGradient id="sun" x1=".2" y1="0" x2=".65" y2="1">
+      <stop stop-color="#00f2bc"/><stop offset="1" stop-color="#00cea8"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1=".8" x2=".8" y2=".1">
+      <stop stop-color="#041538"/><stop offset="1" stop-color="#073b53"/>
+    </linearGradient>
+  </defs>
+  <rect x="27" y="27" width="458" height="458" rx="108" fill="url(#paper)"/>
+  <circle cx="232" cy="260" r="151" fill="url(#sun)"/>
+  <g fill="url(#ink)">
+    <path d="M57 302 C52 284 60 270 76 265 C94 226 143 225 187 218 C237 210 284 143 356 104 C390 85 425 73 457 72 Q430 105 379 133 Q420 117 457 104 Q422 142 370 164 Q413 154 438 145 C414 178 359 198 329 209 Q365 205 395 194 Q371 227 301 244 Q330 244 355 238 Q329 265 286 274 C330 292 397 303 458 290 Q427 314 368 318 Q408 340 438 357 C331 330 279 372 184 316 Q81 259 57 302Z"/>
+  </g>
+  <path d="M77 265 Q91 246 131 241 L184 235 Q133 251 111 268 L92 273 Z" fill="#ffebc9"/>
+  <path d="M91 258 L139 251 Q109 279 98 264Z" fill="#041538"/>
+  <circle cx="110" cy="260" r="4.2" fill="#ffebc9"/>
+  <path fill="#ffebc9" d="M141 269 C230 234 272 149 379 109 C289 156 233 246 141 269 Z"/>
+  <path fill="#03dab2" d="M170 275 C246 254 284 193 353 165 Q316 188 281 221 Q233 266 170 275Z"/>
+  <path fill="#ffebc9" d="M145 282 Q225 295 297 325 Q247 320 145 282Z"/>
+</svg>

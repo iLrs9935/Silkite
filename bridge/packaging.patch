@@ -1,0 +1,274 @@
+--- a/src-tauri/packages/linux/post-install.sh
++++ b/src-tauri/packages/linux/post-install.sh
+@@ -9,9 +9,9 @@
+     PACKAGE_NAME="$DPKG_MAINTSCRIPT_PACKAGE"
+     DESKTOP_FILES=$(dpkg -L "$PACKAGE_NAME" 2>/dev/null | grep "\.desktop$")
+     echo "$DESKTOP_FILES" | while IFS= read -r f; do
+-        if [ "$(basename "$f")" == "Clash Verge.desktop" ]; then
++        if [ "$(basename "$f")" == "Silkite.desktop" ]; then
+             echo "Fixing deepin desktop file"
+-            mv -vf "$f" "/usr/share/applications/clash-verge.desktop"
++            mv -vf "$f" "/usr/share/applications/silkite.desktop"
+         fi
+     done
+ fi
+--- a/src-tauri/src/utils/schtasks.rs
++++ b/src-tauri/src/utils/schtasks.rs
+@@ -1,14 +1,11 @@
+-use crate::{
+-    core::owner_identity::{account_sid, current_user_sid},
+-    utils::dirs::PathBufExec as _,
+-};
+-use anyhow::{Context as _, Result, anyhow, bail, ensure};
++use crate::core::owner_identity::{account_sid, current_user_sid};
++use anyhow::{Context as _, Result, bail, ensure};
+ use clash_verge_logging::{Type, logging};
+ use quick_xml::escape::escape;
+ use std::ffi::OsString;
+ use std::io::ErrorKind;
+ use std::os::windows::ffi::OsStrExt as _;
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ use windows::{
+     Win32::{
+         Foundation::{E_ACCESSDENIED, ERROR_FILE_NOT_FOUND},
+@@ -29,7 +26,7 @@
+ };
+
+ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+-const RUN_VALUE: &str = "Clash Verge Auto Launch";
++const RUN_VALUE: &str = "Silkite Auto Launch";
+
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum TaskMode {
+@@ -40,8 +37,8 @@
+ impl TaskMode {
+     const fn name(self) -> &'static str {
+         match self {
+-            Self::User => "Clash Verge",
+-            Self::Admin => "Clash Verge (Admin)",
++            Self::User => "Silkite",
++            Self::Admin => "Silkite (Admin)",
+         }
+     }
+
+@@ -51,38 +48,6 @@
+             Self::Admin => "HighestAvailable",
+         }
+     }
+-}
+-
+-fn get_startup_dir() -> Result<PathBuf> {
+-    let appdata = std::env::var("APPDATA").map_err(|_| anyhow!("failed to read APPDATA env var"))?;
+-    let startup_dir = Path::new(&appdata)
+-        .join("Microsoft")
+-        .join("Windows")
+-        .join("Start Menu")
+-        .join("Programs")
+-        .join("Startup");
+-
+-    if !startup_dir.exists() {
+-        return Err(anyhow!("startup folder does not exist: {:?}", startup_dir));
+-    }
+-
+-    Ok(startup_dir)
+-}
+-
+-async fn cleanup_legacy_shortcuts() -> Result<()> {
+-    let startup_dir = get_startup_dir()?;
+-    let old_shortcut = startup_dir.join("Clash-Verge.lnk");
+-    let new_shortcut = startup_dir.join("Clash Verge.lnk");
+-
+-    old_shortcut
+-        .remove_if_exists()
+-        .await
+-        .with_context(|| format!("failed to remove startup shortcut {}", old_shortcut.display()))?;
+-    new_shortcut
+-        .remove_if_exists()
+-        .await
+-        .with_context(|| format!("failed to remove startup shortcut {}", new_shortcut.display()))?;
+-    Ok(())
+ }
+
+ fn build_task_xml(mode: TaskMode, user_sid: &str, exe: &Path) -> String {
+@@ -343,7 +308,7 @@
+     let tasks = ScheduledTasks::connect()?;
+     let admin_task = tasks.owner(TaskMode::Admin)?;
+     if mode == TaskMode::User && admin_task == TaskOwner::CurrentUser {
+-        bail!("run Clash Verge as administrator to manage its existing elevated auto-launch task");
++        bail!("run Silkite as administrator to manage its existing elevated auto-launch task");
+     }
+     let user_task = tasks.owner(TaskMode::User)?;
+     if enabled {
+@@ -369,18 +334,11 @@
+                 .downcast_ref::<WindowsError>()
+                 .is_some_and(|error| error.code() == E_ACCESSDENIED)
+         {
+-            error.context("run Clash Verge as administrator to manage its scheduled auto-launch tasks")
++            error.context("run Silkite as administrator to manage its scheduled auto-launch tasks")
+         } else {
+             error
+         }
+     })?;
+
+-    if let Err(error) = cleanup_legacy_shortcuts().await {
+-        logging!(
+-            warn,
+-            Type::Setup,
+-            "Failed to clean up legacy startup shortcuts: {error:#}"
+-        );
+-    }
+     Ok(())
+ }
+--- a/src-tauri/packages/windows/installer.nsi
++++ b/src-tauri/packages/windows/installer.nsi
+@@ -997,33 +997,8 @@
+
+   ; Remove stale window-state files
+   DetailPrint "Removing window-state.json / .window-state.json"
+-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\window-state.json"
+-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\.window-state.json"
+-
+-  ; Clean legacy auto-launch registry entries
+-  StrCpy $R1 "Software\Microsoft\Windows\CurrentVersion\Run"
+-
+-  SetRegView 64
+-  ReadRegStr $R2 HKCU "$R1" "Clash Verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKCU "$R1" "Clash Verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKLM "$R1" "Clash Verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKLM "$R1" "Clash Verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKCU "$R1" "clash-verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKCU "$R1" "clash-verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKLM "$R1" "clash-verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKLM "$R1" "clash-verge"
+-  ${EndIf}
+-
+-  ; Remove legacy executables
+-  IfFileExists "$INSTDIR\Clash Verge.exe" 0 +2
+-    Delete "$INSTDIR\Clash Verge.exe"
++  Delete "$APPDATA\${BUNDLEID}\window-state.json"
++  Delete "$APPDATA\${BUNDLEID}\.window-state.json"
+
+   !insertmacro SetContext
+
+@@ -1198,33 +1173,8 @@
+   ; Remove cached window state files
+   DetailPrint "Removing window-state.json / .window-state.json"
+   SetShellVarContext current
+-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\window-state.json"
+-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\.window-state.json"
+-
+-  ; Clean legacy auto-launch registry entries
+-  StrCpy $R1 "Software\Microsoft\Windows\CurrentVersion\Run"
+-
+-  SetRegView 64
+-  ReadRegStr $R2 HKCU "$R1" "Clash Verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKCU "$R1" "Clash Verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKLM "$R1" "Clash Verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKLM "$R1" "Clash Verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKCU "$R1" "clash-verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKCU "$R1" "clash-verge"
+-  ${EndIf}
+-  ReadRegStr $R2 HKLM "$R1" "clash-verge"
+-  ${If} $R2 != ""
+-    DeleteRegValue HKLM "$R1" "clash-verge"
+-  ${EndIf}
+-
+-  ; Remove legacy executables
+-  IfFileExists "$INSTDIR\Clash Verge.exe" 0 +2
+-    Delete "$INSTDIR\Clash Verge.exe"
++  Delete "$APPDATA\${BUNDLEID}\window-state.json"
++  Delete "$APPDATA\${BUNDLEID}\.window-state.json"
+
+   !insertmacro SetContext
+
+@@ -1298,65 +1248,6 @@
+       Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+     ${EndIf}
+
+-    ; Remove legacy public desktop shortcuts
+-    Delete "C:\Users\Public\Desktop\Clash Verge.lnk"
+-    Delete "C:\Users\Public\Desktop\clash-verge.lnk"
+-
+-    ; Remove legacy shortcuts from all user desktops
+-    DetailPrint "Removing ${PRODUCTNAME} shortcuts from all user desktops..."
+-    SetRegView 64
+-    StrCpy $R1 0
+-    LegacyUserLoop:
+-      EnumRegKey $R2 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" $R1
+-      ${If} $R2 == ""
+-        Goto LegacyUserDone
+-      ${EndIf}
+-      ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$R2" "ProfileImagePath"
+-      ${If} $R3 != ""
+-        StrCpy $R4 "$R3\Desktop"
+-        Delete "$R4\Clash Verge.lnk"
+-        Delete "$R4\clash-verge.lnk"
+-      ${EndIf}
+-      IntOp $R1 $R1 + 1
+-      Goto LegacyUserLoop
+-    LegacyUserDone:
+-    !insertmacro SetContext
+-
+-    ; Remove legacy start menu folders
+-    SetShellVarContext current
+-    RMDir /r /REBOOTOK "$SMPROGRAMS\Clash Verge"
+-    RMDir /r /REBOOTOK "$SMPROGRAMS\clash-verge"
+-    !insertmacro SetContext
+-    RMDir /r /REBOOTOK "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Clash Verge"
+-    RMDir /r /REBOOTOK "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\clash-verge"
+-
+-    ; Clean legacy registry keys
+-    SetRegView 64
+-    DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Clash Verge.exe"
+-    DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\clash-verge.exe"
+-    DeleteRegKey HKLM "Software\Clash Verge Rev"
+-    DeleteRegKey HKLM "Software\Clash Verge"
+-    DeleteRegKey HKCU "Software\Clash Verge Rev"
+-    DeleteRegKey HKCU "Software\Clash Verge"
+-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClashVerge"
+-    DeleteRegKey HKCU "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Clash Verge"
+-
+-    StrCpy $R1 0
+-    LegacyUninstallLoop:
+-      EnumRegKey $R2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $R1
+-      ${If} $R2 == ""
+-        Goto LegacyUninstallDone
+-      ${EndIf}
+-      ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R2" "DisplayName"
+-      ${If} $R3 != ""
+-        StrCmp $R3 "Clash Verge" 0 +3
+-        StrCmp $R3 "clash-verge" 0 +2
+-        DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R2"
+-      ${EndIf}
+-      IntOp $R1 $R1 + 1
+-      Goto LegacyUninstallLoop
+-    LegacyUninstallDone:
+-    !insertmacro SetContext
+   ${EndIf}
+
+   ; Remove registry information for add/remove programs
+@@ -1386,9 +1277,9 @@
+         ${ExitDo}
+       ${EndIf}
+       StrCpy $R3 "$R1\Software\Microsoft\Windows\CurrentVersion\Run"
+-      ReadRegStr $R2 HKU "$R3" "Clash Verge Auto Launch"
++      ReadRegStr $R2 HKU "$R3" "Silkite Auto Launch"
+       ${If} $R2 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
+-        DeleteRegValue HKU "$R3" "Clash Verge Auto Launch"
++        DeleteRegValue HKU "$R3" "Silkite Auto Launch"
+       ${EndIf}
+       IntOp $R0 $R0 + 1
+     ${Loop}

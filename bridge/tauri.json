@@ -1,0 +1,36 @@
+{
+  "productName": "Silkite",
+  "build": {
+    "beforeBuildCommand": "",
+    "removeUnusedCommands": false
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "shortDescription": "Silkite",
+    "longDescription": "Silkite desktop proxy client, based on Clash Verge Rev 2.6.0 and Mihomo",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    },
+    "publisher": "Silkite"
+  },
+  "version": "1.0.0",
+  "identifier": "app.silkite.desktop",
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}

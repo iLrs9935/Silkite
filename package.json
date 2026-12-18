@@ -1,0 +1,21 @@
+{
+  "name": "silkite",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/verge.mjs build",
+    "test": "node --test tests/recovery.test.js",
+    "core": "node scripts/verge.mjs core",
+    "sync": "node scripts/verge.mjs sync"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "adm-zip": "0.6.1",
+    "cli-color": "2.0.4",
+    "https-proxy-agent": "9.1.0",
+    "prettier": "3.8.1",
+    "tar": "8.0.2"
+  },
+  "license": "GPL-3.0-only"
+}

@@ -1,0 +1,421 @@
+--- a/src-tauri/src/utils/macos_launch_guard.rs
++++ b/src-tauri/src/utils/macos_launch_guard.rs
+@@ -305,7 +305,7 @@
+     let name = destination
+         .file_name()
+         .and_then(|name| name.to_str())
+-        .unwrap_or("Clash Verge.app");
++        .unwrap_or("Silkite.app");
+     destination.with_file_name(format!(".{name}.{label}-{}", std::process::id()))
+ }
+
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1124,8 +1124,10 @@
+  "getrandom 0.4.4",
+  "gtk",
+  "http-body-util",
++ "hyper-util",
+  "libc",
+  "log",
++ "maxminddb",
+  "nanoid",
+  "network-interface",
+  "objc2",
+@@ -1837,7 +1839,7 @@
+ checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
+ dependencies = [
+  "quote",
+- "syn 2.0.119",
++ "syn 3.0.10",
+ ]
+
+ [[package]]
+@@ -3690,6 +3692,15 @@
+ checksum = "d98f6fed1fde3f8c21bc40a1abb88dd75e67924f9cffc3ef95607bad8017f8e2"
+
+ [[package]]
++name = "ipnetwork"
++version = "0.20.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bf466541e9d546596ee94f9f69590f89473455f88372423e0008fc1a7daf100e"
++dependencies = [
++ "serde",
++]
++
++[[package]]
+ name = "iptools"
+ version = "0.4.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -4276,6 +4287,18 @@
+ version = "0.8.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
++
++[[package]]
++name = "maxminddb"
++version = "0.24.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d6087e5d8ea14861bb7c7f573afbc7be3798d3ef0fae87ec4fd9a4de9a127c3c"
++dependencies = [
++ "ipnetwork",
++ "log",
++ "memchr",
++ "serde",
++]
+
+ [[package]]
+ name = "md-5"
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -30,6 +30,8 @@
+ tauri-build = { version = "2.8.1", features = [] }
+
+ [dependencies]
++maxminddb = "0.24.0"
++hyper-util = { version = "0.1", features = ["client-legacy"] }
+ clash-verge-draft = { workspace = true }
+ clash-verge-task = { workspace = true }
+ clash-verge-media-unlock = { workspace = true }
+--- a/src-tauri/src/cmd/profile.rs
++++ b/src-tauri/src/cmd/profile.rs
+@@ -125,7 +125,7 @@
+ #[specta::specta]
+ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::String>) -> CmdResult {
+     let item: PrfItem = item.into();
+-    let file_data = file_data.map(String::from);
++    let file_data = file_data.map(feat::local_profile).transpose().stringify_err()?.map(String::from);
+     match profiles::create_profile(&item, file_data).await {
+         Ok(_) => {
+             save_committed_profiles()
+--- a/src-tauri/src/cmd/app.rs
++++ b/src-tauri/src/cmd/app.rs
+@@ -103,3 +103,21 @@
+     let path: String = path.into();
+     feat::copy_icon_file(path, icon_info).await.map(Into::into)
+ }
++
++#[tauri::command]
++#[specta::specta]
++pub async fn manage_net_clients(codex: bool, antigravity: bool, operation: std::string::String) -> CmdResult<Vec<std::string::String>> {
++    feat::manage_net_clients(codex, antigravity, &operation).await.stringify_err()
++}
++
++#[tauri::command]
++#[specta::specta]
++pub async fn net_check() -> CmdResult<serde_json::Value> {
++    feat::net_check().await.stringify_err()
++}
++
++#[tauri::command]
++#[specta::specta]
++pub async fn net_chain_nodes(profile: std::string::String) -> CmdResult<Vec<std::string::String>> {
++    feat::net_chain_nodes(&profile).await.stringify_err()
++}
+--- a/src-tauri/src/feat/mod.rs
++++ b/src-tauri/src/feat/mod.rs
+@@ -7,6 +7,10 @@
+ mod executor;
+ mod icon;
+ mod listener;
++mod net_clients;
++mod net_check;
++mod net_chain;
++mod local_profile;
+ mod profile;
+ mod proxy;
+ pub(crate) mod proxy_view;
+@@ -22,6 +26,10 @@
+ pub use dns::*;
+ pub use icon::*;
+ pub use listener::*;
++pub use net_clients::*;
++pub use net_check::*;
++pub use net_chain::*;
++pub use local_profile::*;
+ pub use profile::*;
+ pub use proxy::*;
+ pub use subscription::update_profile;
+--- a/src-tauri/src/ipc.rs
++++ b/src-tauri/src/ipc.rs
+@@ -18,6 +18,9 @@
+             cmd::get_network_interfaces,
+             cmd::get_system_hostname,
+             cmd::restart_app,
++            cmd::manage_net_clients,
++            cmd::net_check,
++            cmd::net_chain_nodes,
+             cmd::install_update,
+             cmd::cancel_update_download,
+             cmd::restart_core,
+--- a/src-tauri/src/feat/proxy.rs
++++ b/src-tauri/src/feat/proxy.rs
+@@ -38,6 +38,7 @@
+         Box::pin(super::patch_verge(
+             &IVerge {
+                 enable_system_proxy: Some(requested),
++                enable_tun_mode: requested.then_some(false),
+                 ..IVerge::default()
+             },
+             false,
+@@ -72,12 +73,14 @@
+ }
+
+ pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
+-    let current = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
++    let previous = Config::verge().await.latest_arc();
++    let current = previous.enable_tun_mode.unwrap_or(false);
+     let enable = !current;
+
+     match super::patch_verge(
+         &IVerge {
+             enable_tun_mode: Some(enable),
++            enable_system_proxy: enable.then_some(false),
+             ..IVerge::default()
+         },
+         not_save_file.unwrap_or(false),
+@@ -87,7 +90,19 @@
+         Ok(_) => {
+             announce(Refresh::Verge);
+             // Reconciliation may immediately disable unavailable TUN; report the resulting state.
+-            Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false)
++            let committed = Config::verge().await.latest_arc();
++            let active = committed.enable_tun_mode.unwrap_or(false);
++            if enable && !active && previous.enable_system_proxy == Some(true) && committed.enable_system_proxy != Some(true) {
++                let restore = IVerge {
++                    enable_system_proxy: Some(true),
++                    enable_tun_mode: Some(false),
++                    ..IVerge::default()
++                };
++                if let Err(err) = super::patch_verge(&restore, false).await {
++                    logging!(error, Type::ProxyMode, "failed to restore the system proxy: {err:#}");
++                }
++            }
++            active
+         }
+         Err(err) => {
+             logging!(error, Type::ProxyMode, "toggle tun mode failed: {err:#}");
+--- a/src-tauri/src/config/verge.rs
++++ b/src-tauri/src/config/verge.rs
+@@ -31,6 +31,7 @@
+     pub startup_script: Option<String>,
+
+     pub traffic_graph: Option<bool>,
++    pub netswitch_chain: Option<Vec<std::string::String>>,
+
+     /// show memory info (only for Mihomo)
+     pub enable_memory_usage: Option<bool>,
+@@ -411,6 +412,7 @@
+         patch_opt_field!(self, patch, start_page);
+         patch_opt_field!(self, patch, startup_script);
+         patch_opt_field!(self, patch, traffic_graph);
++        patch_opt_field!(self, patch, netswitch_chain);
+         patch_opt_field!(self, patch, enable_memory_usage);
+         patch_opt_field!(self, patch, enable_group_icon);
+         patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
+--- a/src-tauri/src/feat/effects.rs
++++ b/src-tauri/src/feat/effects.rs
+@@ -70,6 +70,7 @@
+     start_page => NoEffect;
+     startup_script => NoEffect;
+     traffic_graph => NoEffect;
++    netswitch_chain => [ClashConfig];
+     enable_memory_usage => NoEffect;
+     enable_group_icon => NoEffect;
+     pause_render_traffic_stats_on_blur => NoEffect;
+--- a/src-tauri/src/config/config.rs
++++ b/src-tauri/src/config/config.rs
+@@ -254,6 +254,9 @@
+
+         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
+         sanitize_tunnels_proxy(&mut config);
++        if let Some(chain) = Self::verge().await.latest_arc().netswitch_chain.as_deref() {
++            crate::feat::render_net_chain(&mut config, profiles, chain).await?;
++        }
+         // Apply only to generated core config so the saved choice survives the next launch.
+         if let Some(port) = MixedPort::session_fallback() {
+             config.insert(MIXED_PORT_KEY.into(), port.into());
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -275,7 +275,7 @@
+
+             #[cfg(target_os = "macos")]
+             if let Some(window) = _app_handle.get_webview_window("main") {
+-                let _ = window.set_title("Clash Verge");
++                let _ = window.set_title("Silkite");
+             }
+         }
+
+--- a/src-tauri/src/utils/resolve/window.rs
++++ b/src-tauri/src/utils/resolve/window.rs
+@@ -8,20 +8,17 @@
+ use clash_verge_logging::logging;
+ use clash_verge_logging::{Type, logging_error};
+
+-const DARK_BACKGROUND_COLOR: Color = Color(46, 48, 61, 255); // #2E303D
+-const LIGHT_BACKGROUND_COLOR: Color = Color(245, 245, 245, 255); // #F5F5F5
+-const DARK_BACKGROUND_HEX: &str = "#2E303D";
+-const LIGHT_BACKGROUND_HEX: &str = "#F5F5F5";
++const DARK_BACKGROUND_COLOR: Color = Color(7, 19, 40, 255); // #071328
++const LIGHT_BACKGROUND_COLOR: Color = Color(252, 248, 239, 255); // #FCF8EF
++const DARK_BACKGROUND_HEX: &str = "#071328";
++const LIGHT_BACKGROUND_HEX: &str = "#FCF8EF";
+
+ const DEFAULT_WIDTH: f64 = 940.0;
+ const DEFAULT_HEIGHT: f64 = 700.0;
+
+-const MINIMAL_WIDTH: f64 = 520.0;
+-const MINIMAL_HEIGHT: f64 = 520.0;
++const MINIMAL_WIDTH: f64 = 840.0;
++const MINIMAL_HEIGHT: f64 = 605.0;
+
+-#[cfg(target_os = "linux")]
+-const DEFAULT_DECORATIONS: bool = false;
+-#[cfg(not(target_os = "linux"))]
+ const DEFAULT_DECORATIONS: bool = true;
+
+ const fn restored_window_size_is_too_small(width: u32, height: u32) -> bool {
+@@ -49,7 +46,7 @@
+
+     let config = Config::verge().await;
+     let latest = config.latest_arc();
+-    let start_page = latest.start_page.as_deref().unwrap_or("/");
++    let start_page = "index.html";
+     let initial_theme_mode = match latest.theme_mode.as_deref() {
+         Some("dark") => "dark",
+         Some("light") => "light",
+@@ -81,7 +78,8 @@
+         "main", /* the unique window label */
+         tauri::WebviewUrl::App(start_page.into()),
+     )
+-    .title("Clash Verge")
++    .title("Silkite")
++    .disable_drag_drop_handler()
+     .center()
+     .decorations(DEFAULT_DECORATIONS)
+     .fullscreen(false)
+--- a/src-tauri/src/utils/resolve/mod.rs
++++ b/src-tauri/src/utils/resolve/mod.rs
+@@ -80,8 +80,6 @@
+         init_core_manager().await;
+     });
+
+-    init_silent_updater();
+-
+     let _ = futures::join!(
+         core_init,
+         init_tray(),
+@@ -153,21 +151,6 @@
+     auto_backup::init().await;
+ }
+
+-fn init_silent_updater() {
+-    use crate::core::SilentUpdater;
+-    use crate::core::handle::Handle;
+-
+-    logging!(debug, Type::Setup, "Initializing silent updater...");
+-
+-    let app_handle = Handle::app_handle();
+-    let app_handle = app_handle.clone();
+-    tokio::spawn(async move {
+-        SilentUpdater::global().start_background_check(app_handle).await;
+-    });
+-
+-    logging!(info, Type::Setup, "Silent updater initialized");
+-}
+-
+ // Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
+ #[cfg(target_os = "linux")]
+ pub(crate) fn init_signal() {
+--- a/src-tauri/src/core/tray/mod.rs
++++ b/src-tauri/src/core/tray/mod.rs
+@@ -21,7 +21,6 @@
+ use anyhow::Result;
+ use std::borrow::Cow;
+ use std::collections::HashMap;
+-use std::sync::LazyLock;
+ use std::time::Duration;
+ use tauri::{
+     AppHandle, Wry,
+@@ -40,14 +39,6 @@
+
+ const TRAY_CLICK_DEBOUNCE_MS: u64 = 300;
+ pub const TRAY_ID: &str = "clash-verge-rev-tray";
+-
+-static TOOLTIP_VERSION: LazyLock<&'static str> = LazyLock::new(|| {
+-    let v = env!("CARGO_PKG_VERSION");
+-    v.split_once('+').map_or_else(
+-        || v,
+-        |(main, rest)| Box::leak(format!("{main}+{}", rest.split('.').next().unwrap_or("")).into_boxed_str()),
+-    )
+-});
+
+ #[derive(Clone, Copy)]
+ struct TrayMenuOptions<'a> {
+@@ -344,10 +335,10 @@
+         let tun_text = clash_verge_i18n::t!("tray.tooltip.tun");
+         let profile_text = clash_verge_i18n::t!("tray.tooltip.profile");
+
+-        let reassembled_version = *TOOLTIP_VERSION;
++        let reassembled_version = &app_handle.package_info().version;
+
+         let tooltip = format!(
+-            "Clash Verge {}\n{}: {}\n{}: {}\n{}: {}",
++            "Silkite {}\n{}: {}\n{}: {}\n{}: {}",
+             reassembled_version,
+             sys_proxy_text,
+             switch_str(system_proxy),
+@@ -627,7 +618,7 @@
+
+     let show_outbound_modes_inline = verge_settings.tray_inline_outbound_modes.unwrap_or(false);
+
+-    let version = env!("CARGO_PKG_VERSION");
++    let version = &app_handle.package_info().version;
+
+     let hotkeys = create_hotkeys(&verge_settings.hotkeys);
+
+@@ -786,7 +777,7 @@
+     let app_version = &MenuItem::with_id(
+         app_handle,
+         MenuIds::VERGE_VERSION,
+-        format!("{} {version}", texts.verge_version),
++        format!("Silkite {version}"),
+         true,
+         None::<&str>,
+     )?;
+--- a/src-tauri/src/utils/startup.rs
++++ b/src-tauri/src/utils/startup.rs
+@@ -19,13 +19,13 @@
+     });
+     let message = match log_result {
+         Ok(path) => format!(
+-            "Clash Verge could not start.\n\n{detail}\n\nDiagnostic log:\n{}",
++            "Silkite could not start.\n\n{detail}\n\nDiagnostic log:\n{}",
+             path.display()
+         ),
+         Err(log_error) => {
+             eprintln!("[clash-verge] failed to write startup log: {log_error:#}");
+             format!(
+-                "Clash Verge could not start.\n\n{detail}\n\nThe diagnostic log could not be written:\n{log_error:#}"
++                "Silkite could not start.\n\n{detail}\n\nThe diagnostic log could not be written:\n{log_error:#}"
+             )
+         }
+     };
+@@ -44,7 +44,7 @@
+
+     gtk::MessageDialog::builder()
+         .message_type(gtk::MessageType::Error)
+-        .title("Clash Verge startup failed")
++        .title("Silkite startup failed")
+         .text(message)
+         .buttons(gtk::ButtonsType::Ok)
+         .build()
+@@ -55,7 +55,7 @@
+ fn show_error_dialog(message: &str) {
+     let _ = rfd::MessageDialog::new()
+         .set_level(rfd::MessageLevel::Error)
+-        .set_title("Clash Verge startup failed")
++        .set_title("Silkite startup failed")
+         .set_description(message)
+         .set_buttons(rfd::MessageButtons::Ok)
+         .show();
