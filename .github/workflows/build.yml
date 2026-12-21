@@ -39,13 +39,31 @@ jobs:
         working-directory: .cache/rev-2.6.0
       - run: npm run build
       - if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent --norsrc --noextattr ".cache/rev-2.6.0/target/release/bundle/macos/Silkite.app" Silkite-macOS.zip
+        name: Verify macOS app name and package
+        run: |
+          app=.cache/rev-2.6.0/target/release/bundle/macos/Silkite.app
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = Silkite
+          ditto -c -k --keepParent --norsrc --noextattr "$app" Silkite-macOS.zip
       - if: runner.os == 'Linux'
-        run: mkdir artifacts && cp .cache/rev-2.6.0/target/release/bundle/deb/*.deb artifacts/
+        name: Verify Linux launcher and executable
+        run: |
+          mkdir artifacts
+          cp .cache/rev-2.6.0/target/release/bundle/deb/*.deb artifacts/
+          dpkg-deb -x artifacts/*.deb "$RUNNER_TEMP/silkite-check"
+          cd "$RUNNER_TEMP/silkite-check"
+          test -x usr/bin/silkite
+          grep -Ex 'Name=Silkite' usr/share/applications/*.desktop
+          grep -E '^Exec=(/usr/bin/)?silkite( |$)' usr/share/applications/*.desktop
       - if: runner.os == 'Windows'
         run: |
           New-Item -ItemType Directory artifacts
           Copy-Item .cache/rev-2.6.0/target/release/bundle/nsis/*.exe artifacts/
+          $installer = Get-Item artifacts/*.exe
+          if ($installer.VersionInfo.ProductName -cne 'Silkite') { throw 'Wrong Windows product name' }
+          $files = 7z l -slt $installer.FullName
+          if ($LASTEXITCODE -ne 0 -or !($files -cmatch '^Path = (.*[\\/])?Silkite\.exe$')) {
+            throw 'Missing Silkite.exe in Windows installer'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Silkite-${{ runner.os }}-${{ runner.arch }}

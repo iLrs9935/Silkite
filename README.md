@@ -1,6 +1,6 @@
 ![Silkite 飞鸢与海浪](app/ui/silkite.png)
 
-# Silkite 1.0.0
+# Silkite 1.1.0
 
 一款以 Mihomo 为内核的桌面代理客户端。连接页用海浪显示实时网速，分别核对 Codex、Antigravity 和 Gemini 网页版的出口。你可以固定一条跨订阅链路，也可以让 Silkite 在连接失败时尝试换节点。
 
@@ -104,7 +104,7 @@ npm run build
 
 [构建脚本](scripts/verge.mjs) 拉取并校验上游提交，应用 [后端补丁](bridge/verge.patch) 和 [打包补丁](bridge/packaging.patch)，调用上游脚本准备内核和服务资源，单独打包本仓库的界面。可将 `SILKITE_VERGE_SOURCE` 指向包含 v2.6.0 标签的本地 Git 仓库。构建结果在 `.cache/rev-2.6.0/target/release/bundle`，自定义 CARGO_TARGET_DIR 时以其为准。[GitHub Actions](.github/workflows/build.yml) 配置了 macOS app、Windows NSIS、Linux deb 三个构建任务。Mac 本地测试包为 Apple Silicon 临时签名，未经公证，Windows 和 Linux 尚待实机验证。
 
-如果已经使用旧版开发目录，请先备份本地改动，再将 `.cache/rev-2.6.0` 移到别处并重新运行 `npm run core`。仅更新界面或检查补丁时可运行 `npm run sync`。上游资源脚本会在线获取内核和规则库，新构建使用的版本可能与 1.0.0 发布包不同。
+如果已经使用旧版开发目录，请先备份本地改动，再将 `.cache/rev-2.6.0` 移到别处并重新运行 `npm run core`。仅更新界面或检查补丁时可运行 `npm run sync`。上游资源脚本会在线获取内核和规则库，新构建使用的版本可能与 1.1.0 发布包不同。
 
 ## 数据与许可
 

@@ -11,3 +11,11 @@ src-tauri/icons/android/
 src-tauri/icons/ios/
 src-tauri/icons/Square*
 src-tauri/icons/StoreLogo.png
+
+# Local subscriptions and generated node catalogs
+**/profiles.yaml
+**/profiles.yml
+**/profiles/
+**/free-nodes.yaml
+**/free-nodes.yml
+**/silkite-free-catalog.json

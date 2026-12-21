@@ -1193,7 +1193,7 @@ function preferences() {
  ${clientOptions()}
  ${manageLists()}
  <div class="panel"><h3>${t("智能避让受限出口")}</h3><p>${t("每项服务单独比对实测出口 IP 所在地区与官方支持地区。线路不一致或出口未知时，跳过 IP 和地区判断。节点名称不参与地区判断。")}</p><p>${t("Antigravity 还会在本机核对最近的客户端地区错误。确认同线路后优先采用服务端的拒绝结果，自动选点避开该节点 15 分钟。仅连通表示未验证模型调用。")}</p><p>${t("你可以在「节点」中额外屏蔽节点或 IP。关闭某项避让会保留它的名单。Gemini 网页版按个人账号判断，关闭避让后只显示检测结果。")}</p></div>
- <div class="panel"><h3>Silkite 1.0.0 · Clash Verge Rev 2.6.0</h3><p>${t("关闭窗口后保留托盘。完全退出请使用托盘菜单。共用原版订阅、网络设置与后台服务。断开时关闭 TUN 和系统代理，保留本地端口。")}</p></div>`;
+ <div class="panel"><h3>Silkite 1.1.0 · Clash Verge Rev 2.6.0</h3><p>${t("关闭窗口后保留托盘。完全退出请使用托盘菜单。共用原版订阅、网络设置与后台服务。断开时关闭 TUN 和系统代理，保留本地端口。")}</p></div>`;
 }
 function records() {
   return events.length
