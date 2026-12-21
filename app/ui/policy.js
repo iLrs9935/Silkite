@@ -1,7 +1,16 @@
 import { t } from "./i18n.js";
 import { services } from "./regions.js";
+import { blockedUntil } from "./blocklist.js";
 export const identity = (id, name) => JSON.stringify([id, name]);
-// Older preferences hold only the first two slots. Never share a mutable list across services.
+export function blockedNode(settings, id, name, now = Date.now()) {
+  const key = identity(id, name);
+  return services.some(
+    (_, i) =>
+      settings.filters[i] &&
+      blockedUntil(settings, "banned" + i, key, now) !== null,
+  );
+}
+
 export function serviceSettings(saved = {}) {
   const lists = (key) =>
     services.map((_, i) =>
@@ -9,6 +18,7 @@ export function serviceSettings(saved = {}) {
     );
   return {
     ...saved,
+    blocks: structuredClone(saved.blocks ?? {}),
     auto: saved.auto ?? true,
     filters: services.map((_, i) => saved.filters?.[i] ?? true),
     banned: lists("banned"),
@@ -77,22 +87,24 @@ export function uncertainty(exit, i) {
   if (!geo.country) return t("地区未知");
   return "";
 }
-export function reasons(exit, settings, id, name) {
+export function reasons(exit, settings, id, name, now = Date.now()) {
   return observations(exit).map((geo, i) => {
-    if (!settings.filters[i]) return "";
     const route = exit?.routes?.[i];
-    if (
-      (route?.length ? route : [name]).some(
-        (n) => n && settings.banned[i].includes(identity(id, n)),
-      )
-    )
-      return t("节点已屏蔽");
+    const nodes = route?.length ? route : [name];
+    const matches = (scope) =>
+      nodes.some(
+        (n) =>
+          n && blockedUntil(settings, scope, identity(id, n), now) !== null,
+      );
+    if (!settings.filters[i]) return "";
+    if (matches("banned" + i)) return t("节点已屏蔽");
     if (i === 1 && exit?.agentRefusal?.scope === "matched") {
       const code = exit.agentRefusal.country;
       return t("Antigravity 地区被拒") + (code ? " · " + code : "");
     }
     if (!geo) return "";
-    if (settings.ips[i].includes(geo.ip)) return t("IP 已屏蔽");
+    if (blockedUntil(settings, "ips" + i, geo.ip, now) !== null)
+      return t("IP 已屏蔽");
     if (!geo.country) return "";
     if (!services[i].regions.has(geo.country))
       return t(services[i].label) + t(" 地区受限");
@@ -101,7 +113,7 @@ export function reasons(exit, settings, id, name) {
 }
 export function applyPolicy(results, exit, settings, id, name) {
   const blocks = reasons(exit, settings, id, name);
-  return results.map((r, i) => ({
+  return results.slice(0, services.length).map((r, i) => ({
     ...r,
     block: blocks[i],
     ...(i === 1 && exit.agentRefusal ? { refusal: exit.agentRefusal } : {}),
@@ -109,13 +121,12 @@ export function applyPolicy(results, exit, settings, id, name) {
   }));
 }
 export async function shortlist(io, settings, id, names, exclude = "") {
+  const now = Date.now();
   const pool = names.filter(
     (n) =>
       n !== exclude &&
       !(settings.filters[1] && io.skipAgent?.(id, n)) &&
-      !settings.filters.some(
-        (on, i) => on && settings.banned[i].includes(identity(id, n)),
-      ),
+      !blockedNode(settings, id, n, now),
   );
   const width = Math.min(8, pool.length);
   const ranked = [];

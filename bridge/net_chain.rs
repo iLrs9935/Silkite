@@ -6,7 +6,7 @@ use crate::utils::{dirs, help};
 use std::collections::HashSet;
 use std::path::Component;
 
-async fn profile_nodes(profiles: &IProfiles, uid: &str) -> Result<Mapping> {
+pub(super) async fn profile_nodes(profiles: &IProfiles, uid: &str) -> Result<Mapping> {
     let item = profiles
         .items
         .iter()

@@ -136,6 +136,70 @@
         </button>
       </div>
     </dialog>
+    <dialog id="blockDialog" aria-labelledby="blockTitle">
+      <form id="blockForm">
+        <h2 id="blockTitle"></h2>
+        <div class="block-target">
+          <strong id="blockName"></strong>
+          <small id="blockScope"></small>
+        </div>
+        <fieldset id="blockPolicies">
+          <legend data-i18n="适用的避让策略">适用的避让策略</legend>
+          <div id="blockChoices"></div>
+          <small id="blockHelp"></small>
+        </fieldset>
+        <div class="line">
+          <label for="blockAmount" data-i18n="拉黑时长">拉黑时长</label>
+          <label
+            ><span data-i18n="永久拉黑">永久拉黑</span
+            ><input id="blockForever" type="checkbox"
+          /></label>
+        </div>
+        <div class="block-period">
+          <input
+            id="blockAmount"
+            type="number"
+            min="1"
+            required
+            step="1"
+            inputmode="numeric"
+          />
+          <select
+            id="blockUnit"
+            aria-label="时间单位"
+            data-i18n-label="时间单位"
+          >
+            <option value="minutes" data-i18n="分钟">分钟</option>
+            <option value="hours" data-i18n="小时">小时</option>
+            <option value="days" data-i18n="天">天</option>
+          </select>
+        </div>
+        <small id="blockPreview" role="status"></small>
+        <small
+          id="blockWarning"
+          class="warn"
+          data-i18n="自动恢复可能切换当前节点。"
+          >自动恢复可能切换当前节点。</small
+        >
+        <div class="actions">
+          <button type="button" id="blockClear" class="danger" data-i18n="移出">
+            移出
+          </button>
+          <button type="button" id="blockCancel" data-i18n="取消">取消</button>
+          <button type="submit" id="blockSave" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="freeDialog" aria-labelledby="freeTitle"></dialog>
+    <dialog id="ruleDialog"></dialog>
+    <dialog id="ruleRemove">
+      <h2></h2>
+      <p></p>
+      <div class="actions">
+        <button data-act="rule-dismiss"></button
+        ><button class="danger"></button>
+      </div>
+    </dialog>
     <output id="toast" role="status"></output>
   </body>
 </html>

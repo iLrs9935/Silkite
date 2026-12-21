@@ -74,6 +74,8 @@ async function snapshot(preferred) {
       (n) => n !== chain.target && n !== chain.tag + "-in",
     );
   return {
+    httpGuard: config.silkite_http_guard !== false,
+    ruleSets: Array.isArray(config.silkite_rules) ? config.silkite_rules : [],
     savedChain,
     chain,
     running: !!base && !!base.mixedPort,
@@ -158,6 +160,22 @@ export async function invoke(op, args, state, settings) {
   switch (op) {
     case "language":
       return patch({ language: args.language });
+    case "httpGuard":
+      await patch({ silkite_http_guard: args.on });
+      break;
+    case "probeFree": {
+      const onEvent = new window.__TAURI__.core.Channel();
+      onEvent.onmessage = args.progress;
+      return call("probe_free_nodes", {
+        profile: args.id,
+        skip: args.skip,
+        onEvent,
+      });
+    }
+    case "stopProbe":
+      return call("stop_free_probe");
+    case "inspectFree":
+      return call("inspect_free_nodes", { input });
     case "check":
       return call("net_check");
     case "measure":
@@ -187,6 +205,8 @@ export async function invoke(op, args, state, settings) {
       break;
     case "chainNodes":
       return call("net_chain_nodes", { profile: args.profile });
+    case "rules":
+      return patch({ silkite_rules: args.sets });
     case "chain":
       return patch({ netswitch_chain: args.links });
     case "node":
@@ -220,6 +240,12 @@ export async function invoke(op, args, state, settings) {
       break;
     case "delete":
       await call("delete_profile", { index: id });
+      break;
+    case "saveFree":
+      await call("create_profile", {
+        item: { type: "local", name: "[Free] " + name.slice(0, 40) },
+        fileData: input,
+      });
       break;
     case "import": {
       if (id) {

@@ -1,3 +1,10 @@
+import {
+  blockEntries,
+  blockedUntil,
+  deadline,
+  pruneBlocks,
+  setBlock,
+} from "../app/ui/blocklist.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { recover, reachable } from "../app/ui/recovery.js";
@@ -98,6 +105,7 @@ test("check response semantics", () => {
 });
 
 import {
+  blockedNode,
   applyPolicy,
   reasons,
   shortlist,
@@ -1006,4 +1014,132 @@ test("uninstall verifies removal, stale install actions are rejected", async () 
   };
   await assert.rejects(changeService(call, "install"), /状态已变化/);
   assert.equal(await changeService(call, "uninstall"), missingService);
+});
+
+test("timed, permanent and cleared entries never overwrite another policy", () => {
+  const key = identity("p", "A"),
+    s = serviceSettings(),
+    now = 1000;
+  assert.equal(deadline(1, "minutes", now), 61000);
+  assert.equal(deadline(12, "hours", now), 43201000);
+  assert.equal(deadline(3, "days", now), 259201000);
+  for (const n of [-1, 0, 1.2, NaN, Infinity, Number.MAX_SAFE_INTEGER])
+    assert.throws(() => deadline(n, "hours", now), RangeError);
+  assert.throws(() => deadline(1, "unknown", now), RangeError);
+  setBlock(s, "banned2", key, deadline(1, "minutes", now));
+  setBlock(s, "banned1", key, deadline(1, "forever", now));
+  s.filters[2] = false;
+  const saved = serviceSettings(JSON.parse(JSON.stringify(s)));
+  assert.equal(blockedNode(saved, "p", "A", now), true);
+  assert.deepEqual(pruneBlocks(saved, now), { next: 61000, changed: false });
+  assert.deepEqual(blockEntries(saved, "banned2", 61000), []);
+  assert.equal(blockedUntil(saved, "banned2", key, 60999), 61000);
+  assert.deepEqual(pruneBlocks(saved, 61000), {
+    next: Infinity,
+    changed: true,
+  });
+  saved.filters[2] = true;
+  assert.equal(blockedUntil(saved, "banned2", key, 61001), null);
+  assert.equal(blockedUntil(saved, "banned1", key, 61001), 0);
+  setBlock(saved, "banned1", key, 62000);
+  assert.equal(blockedNode(saved, "p", "A", 62000), false);
+  setBlock(saved, "banned2", key, 0);
+  setBlock(saved, "banned2", key, null);
+  assert.equal(blockedNode(saved, "p", "A", 62000), false);
+  assert.equal(blockedUntil(saved, "banned1", key, 61001), 62000);
+});
+
+test("a timed Gemini block affects only its enabled policy and subscription", () => {
+  const prefs = serviceSettings();
+  setBlock(prefs, "banned2", identity("p", "A"), 60000);
+  assert.equal(blockedNode(prefs, "p", "A", 1), true);
+  assert.equal(blockedNode(prefs, "q", "A", 1), false);
+  assert.deepEqual(reasons(exit("JP"), prefs, "p", "A", 1), [
+    "",
+    "",
+    "节点已屏蔽",
+  ]);
+  prefs.filters[2] = false;
+  assert.equal(blockedNode(prefs, "p", "A", 2), false);
+  prefs.filters[2] = true;
+  assert.equal(blockedNode(prefs, "p", "A", 60000), false);
+});
+
+test("free HTTP guard defaults on and changes only its own persistent setting", async () => {
+  const prefs = {};
+  const actions = [];
+  globalThis.window = {
+    __TAURI__: {
+      core: {
+        async invoke(op, args) {
+          if (op === "patch_verge_config") {
+            actions.push(args.payload);
+            Object.assign(prefs, args.payload);
+          } else if (op === "get_verge_config") return prefs;
+          else if (op === "get_profiles")
+            return {
+              current: "f",
+              items: [{ uid: "f", type: "local", name: "[Free] sample" }],
+            };
+          else if (
+            ![
+              "plugin:mihomo|get_version",
+              "get_proxy_view",
+              "plugin:mihomo|get_base_config",
+            ].includes(op)
+          )
+            throw new Error(op);
+          return { mode: "rule" };
+        },
+      },
+    },
+  };
+  try {
+    let state = await invoke("state", {}, {}, {});
+    assert.equal(state.httpGuard, true);
+    for (const on of [false, true]) {
+      state = await invoke("httpGuard", { on }, state, {});
+      assert.equal(state.httpGuard, on);
+      assert.equal(state.active, "f");
+    }
+    assert.deepEqual(actions, [
+      { silkite_http_guard: false },
+      { silkite_http_guard: true },
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+import { excludedNodes, rankProbes } from "../app/ui/free-probe.js";
+test("manual HTTPS checks exclude only active blocks on the requested set", () => {
+  const prefs = serviceSettings({ filters: [true, false, true] });
+  for (const [scope, profile, name] of [
+    ["banned0", "set", "A"],
+    ["banned1", "set", "B"],
+    ["banned2", "other", "C"],
+    ["banned2", "set", "A"],
+  ])
+    setBlock(prefs, scope, JSON.stringify([profile, name]), 0);
+  assert.deepEqual(excludedNodes(prefs, "set"), ["A"]);
+});
+test("only positive TLS 204 timings rank ahead of failures without changing the original node order", () => {
+  const rows = [
+    { name: "A", timeout: true },
+    { name: "B", status: 204, ms: 8 },
+    { name: "C", status: 204, ms: 2 },
+    { name: "D", status: 302, ms: 1 },
+    { name: "E", status: 204, ms: 0 },
+  ];
+  const sorted = rankProbes(rows);
+  assert.deepEqual(
+    sorted.passed.map((r) => r.name),
+    ["C", "B"],
+  );
+  assert.deepEqual(
+    sorted.failed.map((r) => r.name),
+    ["A", "D", "E"],
+  );
+  assert.equal(sorted.byName.get("C").rank, 0);
+  assert.equal(rows[0].name, "A");
 });

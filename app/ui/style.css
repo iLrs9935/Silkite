@@ -778,6 +778,203 @@ dialog::backdrop {
 .route .blocked::before {
   content: "✓ ";
 }
+.route > .line > div {
+  flex: 1;
+}
+.block-item strong,
+.block-item small,
+.block-target small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.block-target {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.block-target small,
+.block-item small {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+#blockDialog {
+  width: min(480px, 94vw);
+  max-height: 94vh;
+  overflow: auto;
+}
+#blockPolicies {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+#blockPolicies legend {
+  padding: 0;
+  font-weight: 600;
+}
+#blockChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(166px, 100%), 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+#blockChoices label,
+#blockForm .line label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+#blockChoices label {
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#blockChoices label:has(:checked) {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+#blockChoices input[type="checkbox"] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--switch);
+  background: transparent;
+}
+#blockChoices input[type="checkbox"]::before {
+  content: none;
+}
+#blockForm [hidden] {
+  display: none;
+}
+#blockWarning,
+.block-detail {
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+.web-notice {
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.web-notice small {
+  flex: 1 1 260px;
+  line-height: 1.6;
+}
+.web-notice .actions {
+  gap: 6px;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.web-notice button {
+  font-size: 13px;
+  padding: 8px 12px;
+  color: var(--accent);
+  background: transparent;
+  border-color: transparent;
+}
+.web-notice button:first-child {
+  background: var(--soft);
+}
+.web-notice button:hover:enabled {
+  border-color: var(--accent);
+}
+.profile-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--side);
+  border-radius: 13px;
+  width: fit-content;
+}
+.profile-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sub);
+  border-color: transparent;
+  background: transparent;
+}
+.profile-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 4px #06163412;
+  font-weight: 650;
+}
+.profile-tabs span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.free-header p {
+  margin-block: 12px 4px;
+}
+.free-empty {
+  padding: 24px;
+  text-align: center;
+}
+#freeDialog {
+  width: min(500px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#freeDialog[open] {
+  display: grid;
+  gap: 16px;
+}
+#freeDialog .actions {
+  justify-content: flex-end;
+}
+.free-risks {
+  background: var(--bg);
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.free-risks b,
+#freeReport summary {
+  color: var(--bad);
+}
+.free-risks p,
+#freeReport p {
+  margin: 4px 0;
+}
+#freeReport summary {
+  cursor: pointer;
+  padding: 5px 0;
+  font-size: 13px;
+}
+#freeReport small {
+  margin-top: 8px;
+}
+#freeReport:empty {
+  display: none;
+}
+.block-period {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 38%);
+  gap: 10px;
+}
+#blockPreview {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#blockForm .actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#blockClear {
+  margin-right: auto;
+}
+#blacklist .actions {
+  gap: 6px;
+}
 .dropzone {
   position: relative;
   display: grid;
@@ -1027,4 +1224,114 @@ body {
 }
 .client-options:has([data-key="powerEnabled"]:checked) .notice {
   color: var(--bad);
+}
+#ruleDialog {
+  width: min(570px, 92vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+#ruleForm label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+#ruleForm select {
+  max-width: 100%;
+}
+#ruleForm .bad:empty {
+  display: none;
+}
+#ruleForm .actions {
+  justify-content: flex-end;
+}
+.rules .line {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.rules .line > div:first-child {
+  flex: 1;
+  min-width: 145px;
+  overflow-wrap: anywhere;
+}
+.rules .actions {
+  align-items: center;
+}
+.free-guard label {
+  font-weight: 650;
+  margin: 5px 0;
+}
+.free-sources {
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.free-sources summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+.free-sources ul {
+  padding-inline-start: 20px;
+}
+.free-sources li + li {
+  margin-top: 5px;
+}
+.probe-set,
+.probe-set .actions {
+  flex-wrap: wrap;
+}
+.probe-set > div:first-child {
+  flex: 1 1 190px;
+}
+.probe-set .actions {
+  gap: 6px;
+}
+.probe-action {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+.probe-note {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin-top: 9px;
+}
+.probe-report {
+  flex: 1 0 100%;
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  color: var(--sub);
+}
+.probe-report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.probe-list:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(174px, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+  max-height: 220px;
+  overflow: auto;
+}
+.probe-list span {
+  background: var(--bg);
+  padding: 6px 10px;
+  border-radius: 7px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.probe-list b,
+.probe-ok {
+  color: var(--good);
+}
+.failed-probe {
+  background: var(--bg);
+  color: var(--sub);
 }

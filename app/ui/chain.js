@@ -1,11 +1,10 @@
 import { t } from "./i18n.js";
-import { reasons } from "./policy.js";
+import { blockedNode } from "./policy.js";
 import { reachable } from "./recovery.js";
 
 export function candidates(names, settings, id) {
-  return names.filter(
-    (name) => !reasons(null, settings, id, name).some(Boolean),
-  );
+  const now = Date.now();
+  return names.filter((name) => !blockedNode(settings, id, name, now));
 }
 
 export function decodeChain(links, active) {
@@ -113,7 +112,7 @@ export async function enableChain(io, settings, entry, exit) {
   }
 }
 
-export async function disableChain(io) {
+export async function disableChain(io, settings) {
   const { chain, active } = io.current();
   if (!chain) return;
   await io.act("chain", { links: [] }, t("正在关闭链式代理"));
@@ -121,6 +120,7 @@ export async function disableChain(io) {
   const restored = io.current();
   if (
     chain.previous &&
+    !(settings && blockedNode(settings, active, chain.previous)) &&
     restored.active === active &&
     restored.group === chain.group &&
     restored.current !== chain.previous &&

@@ -90,7 +90,7 @@
              save_committed_profiles()
 --- a/src-tauri/src/cmd/app.rs
 +++ b/src-tauri/src/cmd/app.rs
-@@ -103,3 +103,21 @@
+@@ -103,3 +103,42 @@ pub async fn copy_icon_file(path: std::string::String, icon_info: feat::IconInfo
      let path: String = path.into();
      feat::copy_icon_file(path, icon_info).await.map(Into::into)
  }
@@ -112,20 +112,45 @@
 +pub async fn net_chain_nodes(profile: std::string::String) -> CmdResult<Vec<std::string::String>> {
 +    feat::net_chain_nodes(&profile).await.stringify_err()
 +}
++
++#[tauri::command]
++#[specta::specta]
++pub async fn inspect_free_nodes(input: Option<std::string::String>) -> CmdResult<serde_json::Value> {
++    match input {
++        Some(input) => feat::inspect_free_nodes(&input),
++        None => feat::free_catalog(),
++    }.stringify_err()
++}
++
++#[tauri::command]
++#[specta::specta]
++pub async fn probe_free_nodes(profile: std::string::String, skip: Vec<std::string::String>, on_event: Channel<serde_json::Value>) -> CmdResult<serde_json::Value> {
++    feat::free_probe::run(&profile, skip, on_event).await.stringify_err()
++}
++
++#[tauri::command]
++#[specta::specta]
++pub fn stop_free_probe() {
++    feat::free_probe::stop();
++}
 --- a/src-tauri/src/feat/mod.rs
 +++ b/src-tauri/src/feat/mod.rs
-@@ -7,6 +7,10 @@
+@@ -7,6 +7,14 @@ mod effects;
  mod executor;
  mod icon;
  mod listener;
 +mod net_clients;
 +mod net_check;
 +mod net_chain;
++mod net_rules;
++pub use net_rules::render_net_rules;
 +mod local_profile;
++pub(crate) mod free_guard;
++pub(crate) mod free_probe;
  mod profile;
  mod proxy;
  pub(crate) mod proxy_view;
-@@ -22,6 +26,10 @@
+@@ -22,6 +30,10 @@ pub use core_upgrade::*;
  pub use dns::*;
  pub use icon::*;
  pub use listener::*;
@@ -138,13 +163,16 @@
  pub use subscription::update_profile;
 --- a/src-tauri/src/ipc.rs
 +++ b/src-tauri/src/ipc.rs
-@@ -18,6 +18,9 @@
+@@ -18,6 +18,12 @@
              cmd::get_network_interfaces,
              cmd::get_system_hostname,
              cmd::restart_app,
 +            cmd::manage_net_clients,
 +            cmd::net_check,
 +            cmd::net_chain_nodes,
++            cmd::inspect_free_nodes,
++            cmd::probe_free_nodes,
++            cmd::stop_free_probe,
              cmd::install_update,
              cmd::cancel_update_download,
              cmd::restart_core,
@@ -197,40 +225,54 @@
              logging!(error, Type::ProxyMode, "toggle tun mode failed: {err:#}");
 --- a/src-tauri/src/config/verge.rs
 +++ b/src-tauri/src/config/verge.rs
-@@ -31,6 +31,7 @@
+@@ -31,6 +31,9 @@ pub struct IVerge {
      pub startup_script: Option<String>,
 
      pub traffic_graph: Option<bool>,
 +    pub netswitch_chain: Option<Vec<std::string::String>>,
++    pub silkite_rules: Option<serde_json::Value>,
++    pub silkite_http_guard: Option<bool>,
 
      /// show memory info (only for Mihomo)
      pub enable_memory_usage: Option<bool>,
-@@ -411,6 +412,7 @@
+@@ -411,6 +414,9 @@ impl IVerge {
          patch_opt_field!(self, patch, start_page);
          patch_opt_field!(self, patch, startup_script);
          patch_opt_field!(self, patch, traffic_graph);
 +        patch_opt_field!(self, patch, netswitch_chain);
++        patch_opt_field!(self, patch, silkite_rules);
++        patch_opt_field!(self, patch, silkite_http_guard);
          patch_opt_field!(self, patch, enable_memory_usage);
          patch_opt_field!(self, patch, enable_group_icon);
          patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
 --- a/src-tauri/src/feat/effects.rs
 +++ b/src-tauri/src/feat/effects.rs
-@@ -70,6 +70,7 @@
+@@ -70,6 +70,9 @@ verge_registry! {
      start_page => NoEffect;
      startup_script => NoEffect;
      traffic_graph => NoEffect;
 +    netswitch_chain => [ClashConfig];
++    silkite_rules => [ClashConfig];
++    silkite_http_guard => NoEffect;
      enable_memory_usage => NoEffect;
      enable_group_icon => NoEffect;
      pause_render_traffic_stats_on_blur => NoEffect;
 --- a/src-tauri/src/config/config.rs
 +++ b/src-tauri/src/config/config.rs
-@@ -254,6 +254,9 @@
+@@ -254,6 +254,17 @@ impl Config {
 
          resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
          sanitize_tunnels_proxy(&mut config);
-+        if let Some(chain) = Self::verge().await.latest_arc().netswitch_chain.as_deref() {
-+            crate::feat::render_net_chain(&mut config, profiles, chain).await?;
++        if crate::feat::free_guard::active(profiles) {
++            crate::feat::free_guard::render(&mut config).await?;
++        } else {
++            let prefs = Self::verge().await.latest_arc();
++            if let Some(chain) = prefs.netswitch_chain.as_deref() {
++                crate::feat::render_net_chain(&mut config, profiles, chain).await?;
++            }
++            if let Some(sets) = prefs.silkite_rules.as_ref() {
++                crate::feat::render_net_rules(&mut config, profiles.current.as_deref(), sets)?;
++            }
 +        }
          // Apply only to generated core config so the saved choice survives the next launch.
          if let Some(port) = MixedPort::session_fallback() {
@@ -419,3 +461,52 @@
          .set_description(message)
          .set_buttons(rfd::MessageButtons::Ok)
          .show();
+--- a/src-tauri/src/config/profiles.rs
++++ b/src-tauri/src/config/profiles.rs
+@@ -148,6 +148,11 @@
+
++    let deferred = profiles.current.is_none()
++        && item.name.as_deref().is_some_and(|s| s.starts_with("[Free] "));
+     profiles.append_item(item);
++    if deferred {
++        profiles.current = None;
++    }
+     Ok(())
+ }
+
+ async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Result<()> {
+--- a/crates/clash-verge-profile/src/lib.rs
++++ b/crates/clash-verge-profile/src/lib.rs
+@@ -219,7 +219,8 @@
+         if deleting_current {
+             self.current = items
+                 .iter()
++                .filter(|item| !item.name.as_deref().is_some_and(|s| s.starts_with("[Free] ")))
+                 .find(|item| matches!(item.itype.as_deref(), Some("remote" | "local")))
+                 .and_then(|item| item.uid.clone());
+         }
+         Ok(ProfileDeletePlan {
+--- a/src-tauri/src/feat/config.rs
++++ b/src-tauri/src/feat/config.rs
+@@ -19,6 +19,9 @@ pub async fn patch_clash(patch: &Mapping) -> Result<()> {
+ /// TUN patches do not always produce a Run State transition, so reconciliation is explicit.
+ pub async fn patch_verge(patch: &IVerge, not_save_file: bool) -> Result<()> {
+     apply_verge_patch(patch, not_save_file).await?;
++    if patch.silkite_http_guard == Some(true) {
++        super::free_guard::revoke_unfiltered();
++    }
+     if patch.enable_tun_mode.is_some() {
+         super::reconcile_tun_availability().await;
+     }
+--- a/src-tauri/src/feat/clash.rs
++++ b/src-tauri/src/feat/clash.rs
+@@ -56,6 +56,9 @@ fn after_change_clash_mode() {
+
+ /// Propagates mihomo PATCH failures so the frontend can roll back its optimistic mode.
+ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
++    if mode.as_str() != "rule" && super::free_guard::active(&Config::profiles().await.latest_arc()) {
++        return Err("Free nodes require rule mode".into());
++    }
+     let mut mapping = Mapping::new();
+     mapping.insert(Value::from("mode"), Value::from(mode.as_str()));
+     let json_value = serde_json::json!({

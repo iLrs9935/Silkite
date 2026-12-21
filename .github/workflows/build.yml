@@ -35,7 +35,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run core
-      - run: cargo test -p clash-verge --locked --release --lib -- feat::net_check::tests feat::local_profile::tests feat::net_clients::tests feat::net_chain::tests
+      - run: cargo test -p clash-verge --locked --release --lib -- feat::net_check::tests feat::local_profile:: feat::free_guard::tests feat::free_probe::tests feat::net_clients::tests feat::net_chain::tests feat::net_rules::tests
         working-directory: .cache/rev-2.6.0
       - run: npm run build
       - if: runner.os == 'macOS'

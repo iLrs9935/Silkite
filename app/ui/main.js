@@ -1,13 +1,22 @@
+import { excludedNodes, rankProbes } from "./free-probe.js";
 import { languages, locale, setLanguage, t } from "./i18n.js";
 import {
   applyPolicy,
   agentAvoidance,
+  blockedNode,
   identity,
   observations,
   serviceSettings,
   reasons,
   uncertainty,
 } from "./policy.js";
+import {
+  blockEntries,
+  blockedUntil,
+  deadline,
+  pruneBlocks,
+  setBlock,
+} from "./blocklist.js";
 import { readProfile } from "./import.js";
 import { services } from "./regions.js";
 import {
@@ -74,6 +83,7 @@ const pages = [
     "设置",
     "M3 7h4m4 0h10 M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
   ],
+  ["规则集", "分流", "M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4"],
 ];
 const icon = (d) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${d}"/></svg>`;
@@ -156,7 +166,7 @@ function recalc() {
 }
 function switches() {
   return `<div class="tools">
-    <select data-key="mode" aria-label="${t("运行模式")}" ${busy || state.chain ? "disabled" : ""}>${[
+    <select data-key="mode" aria-label="${t("运行模式")}" ${busy || state.chain || freeActive() ? "disabled" : ""}>${[
       ["rule", t("规则模式")],
       ["global", t("全局模式")],
       ["direct", t("直连模式")],
@@ -169,32 +179,175 @@ function switches() {
     <select data-key="group" aria-label="${t("手动代理组")}" ${busy || state.chain || state.mode === "direct" ? "disabled" : ""}>${(state.groups || []).map((g) => `<option value="${esc(g)}" ${g === state.group ? "selected" : ""}>${esc(g)}</option>`).join("") || `<option>${t("暂无手动代理组")}</option>`}</select>
   </div>`;
 }
+const blockTime = (until) =>
+  until === 0
+    ? t("永久")
+    : t("{time} 自动解除", {
+        time: new Date(until).toLocaleString(locale(), { hour12: false }),
+      });
+function blockLabel(scope, key) {
+  const target = t(labels[scope.slice(-1)]);
+  if (scope.startsWith("ips")) return { name: key, detail: target + " · IP" };
+  const [id, name] = JSON.parse(key);
+  return { name, detail: target + " · " + sourceTitle(id) };
+}
+let listedBlocks = [];
 function manageLists() {
-  return labels
+  listedBlocks = [];
+  function rows(scope, entries) {
+    return entries
+      .map(({ key, until }) => {
+        const index = listedBlocks.push({ scope, key }) - 1;
+        const { name, detail } = blockLabel(scope, key);
+        return `<div class="line block-item"><div><strong>${esc(name)}</strong>
+        <small>${esc(detail)} · ${esc(blockTime(until))}</small></div>
+        <div class="actions">${button("editBlock-" + index, t("编辑"), "", busy)}${button("clearBlock-" + index, t("移出"), "", busy)}</div></div>`;
+      })
+      .join("");
+  }
+  return `<div class="panel" id="blacklist"><div class="line"><div><h3>${t("黑名单")}</h3>
+    <small>${t("启用任一选中的策略后，共用代理组会跳过对应节点。")}</small></div>${button("page1", t("节点"))}</div>
+    ${labels
+      .map((label, i) => {
+        const nodes = blockEntries(settings, "banned" + i);
+        const ips = blockEntries(settings, "ips" + i);
+        return `<div class="line"><div><h3>${t(label)}</h3><small>${nodes.length}${t(" 个节点 / ")}${ips.length}${t(" 个 IP")}</small></div>${filterSwitch(i)}</div>
+      ${rows("banned" + i, nodes)}${rows("ips" + i, ips)}`;
+      })
+      .join("")}</div>`;
+}
+
+let expiryTimer;
+function refreshBlocks() {
+  clearTimeout(expiryTimer);
+  const { next, changed } = pruneBlocks(settings);
+  if (Number.isFinite(next))
+    expiryTimer = setTimeout(
+      refreshBlocks,
+      Math.min(2147483647, Math.max(1, next - Date.now())),
+    );
+  if (!changed) return;
+  save();
+  recalc();
+  if (page === 1 && $("grid")) {
+    grid();
+    refreshChainPanel();
+  } else if (page === 4 && $("blacklist")) {
+    $("blacklist").outerHTML = manageLists();
+  } else if (page === 0 && !busy) draw();
+}
+function changeBlock(scopes, key, until) {
+  for (const scope of scopes) setBlock(settings, scope, key, until);
+  save();
+  refreshBlocks();
+  recalc();
+  draw();
+  toast(
+    until === null ? t("已移出黑名单") : t("黑名单") + " · " + blockTime(until),
+  );
+}
+function blockEditor(kind, key, selected, title) {
+  const dialog = $("blockDialog"),
+    amount = $("blockAmount"),
+    unit = $("blockUnit"),
+    forever = $("blockForever");
+  const isIP = kind === "ips";
+  const [profile, name] = isIP ? [null, key] : JSON.parse(key);
+  const ends = labels.map((_, i) => blockedUntil(settings, kind + i, key));
+  const existing = ends.filter((end) => end !== null);
+  const editing = existing.length > 0;
+  const end =
+    selected != null
+      ? ends[selected]
+      : existing.length === 1
+        ? existing[0]
+        : null;
+  $("blockTitle").textContent =
+    title ?? (editing ? t("修改拉黑时长") : t("加入黑名单"));
+  $("blockName").textContent = name;
+  $("blockScope").textContent = isIP
+    ? t("已核实的出口 IP")
+    : sourceTitle(profile);
+  $("blockChoices").innerHTML = labels
     .map((label, i) => {
-      const groups = [
-        ["banned", t("节点")],
-        ["ips", "IP"],
-      ];
-      return `<div class="line"><div><h3>${t(label)}</h3><small>${t(services[i].reference) + t(" 地区参考")} · ${settings.banned[i].length}${t(" 个节点 / ")}${settings.ips[i].length}${t(" 个 IP")}</small></div>${filterSwitch(i)}</div>${groups
-        .map(([k, title]) =>
-          settings[k][i]
-            .map((entry, index) => {
-              const [id, name] =
-                k === "banned" ? JSON.parse(entry) : [null, entry];
-              const caption = id
-                ? (state.profiles.find((p) => p.id === id)?.name ||
-                    t("已移除订阅")) +
-                  " / " +
-                  name
-                : name;
-              return `<div class="line"><div>${title} · ${esc(caption)}</div>${button("allow-" + k + "-" + i + "-" + index, t("移出"), "", busy)}</div>`;
-            })
-            .join(""),
-        )
-        .join("")}`;
+      const active = settings.filters[i];
+      const checked =
+        selected != null
+          ? i === selected
+          : existing.length === 1 && ends[i] !== null;
+      const note = [
+        !active && t("策略已关闭"),
+        ends[i] !== null && blockTime(ends[i]),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<label><input type="checkbox" value="${i}" ${checked ? "checked" : ""}><span>${t(label)}${note ? `<small>${esc(note)}</small>` : ""}</span></label>`;
     })
     .join("");
+  $("blockHelp").textContent = t("仅修改勾选项。策略关闭期间，名单暂停生效。");
+  const choices = Array.from($("blockChoices").querySelectorAll("input"));
+  const scopes = () =>
+    choices.filter((el) => el.checked).map((el) => kind + el.value);
+  const current = observations(stats(state.current));
+  const minutes = end
+    ? Math.max(1, Math.ceil((end - Date.now()) / 60000))
+    : 1440;
+  unit.value =
+    minutes % 1440 === 0 ? "days" : minutes % 60 === 0 ? "hours" : "minutes";
+  amount.value = minutes / { minutes: 1, hours: 60, days: 1440 }[unit.value];
+  forever.checked = end === 0;
+  function preview() {
+    amount.disabled = unit.disabled = forever.checked;
+    const saveButton = $("blockSave");
+    const chosen = scopes();
+    $("blockClear").hidden = !choices.some(
+      (el) => el.checked && ends[el.value] !== null,
+    );
+    $("blockWarning").hidden =
+      !settings.auto ||
+      !connected(state) ||
+      !labels.some(
+        (_, i) =>
+          chosen.includes(kind + i) &&
+          settings.filters[i] &&
+          (isIP ? key === current[i]?.ip : key === keyFor(state.current)),
+      );
+    saveButton.textContent = editing ? t("保存") : t("拉黑");
+    if (!chosen.length) {
+      saveButton.disabled = true;
+      $("blockPreview").textContent = t("请至少勾选一项策略");
+      return;
+    }
+    try {
+      const until = deadline(
+        amount.valueAsNumber,
+        forever.checked ? "forever" : unit.value,
+      );
+      $("blockPreview").textContent =
+        until === 0 ? t("手动解除前一直有效") : blockTime(until);
+      saveButton.disabled = false;
+      return until;
+    } catch {
+      $("blockPreview").textContent = t("请输入有效的正整数");
+      saveButton.disabled = true;
+    }
+  }
+  function finish(until) {
+    if (busy || until === undefined || !scopes().length) return;
+    dialog.close();
+    changeBlock(scopes(), key, until);
+  }
+  $("blockClear").onclick = () => finish(null);
+  $("blockCancel").onclick = () => dialog.close();
+  $("blockForm").oninput = preview;
+  $("blockForm").onsubmit = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    finish(preview());
+  };
+  preview();
+  dialog.showModal();
+  (choices.find((el) => el.checked) || choices[0]).focus();
 }
 const events = [],
   history = labels.map(() => []),
@@ -213,6 +366,10 @@ function log(message) {
   if (page === 3) draw();
 }
 function nav(i) {
+  if (i !== 2) {
+    showFree = false;
+    importDraft = null;
+  }
   page = i;
   if (page === 4) refreshService();
   search = "";
@@ -256,6 +413,11 @@ function service(label, i) {
 function proxyChoice(key, title, active) {
   return `<label class="${active ? "selected" : ""}"><input type="radio" name="access" data-key="${key}" value="${key}" ${active ? "checked" : ""} ${!state.active || !state.running || busy ? "disabled" : ""}><span>${title}</span></label>`;
 }
+function currentBlockKey() {
+  if (!state.running || !state.active || state.mode === "direct") return;
+  if (usingChain(state)) return identity(state.chain.exitId, state.chain.exit);
+  if (state.sources?.has(state.current)) return keyFor(state.current);
+}
 function home() {
   const s = state,
     p = s.profiles.find((x) => x.id === s.active);
@@ -271,12 +433,16 @@ function home() {
  ${proxyChoice("system", t("系统代理"), live && s.system && !s.tun)}
  ${proxyChoice("tun", `${t("TUN 模式")}<span>${t("（Antigravity 连接失败时开启）")}</span>`, live && s.tun)}
  </div>
- <div class="services">${labels.map((label, i) => service(t(label), i)).join("")}
+ ${
+   isFree(p)
+     ? `<div class="panel free-risks"><b>R01 · R02 · R08 · ${t("高风险")}</b><p>${t(freeRisks.R08)}</p>${guardNote()}<small>${t("免费节点不参与链式代理和自动恢复。")}</small></div>`
+     : `<div class="services">${labels.map((label, i) => service(t(label), i)).join("")}
  <button type="button" class="panel claude" data-act="joke" aria-haspopup="dialog" aria-controls="joke">
    <b>Claude Code</b><span>${t("别用VPN，否则你就是炫富来的或者你有苹果退款兜底")}</span>
    ${icon("M9 6l6 6-6 6")}
- </button></div>
- <div class="line"><small>${t("按实测出口 IP 核对各服务的官方支持地区，避开不支持的地区和你屏蔽的节点或 IP。")}</small>${button("page4", t("避让设置"))}</div>`;
+ </button></div>`
+ }
+ <div class="line web-notice"><small>${t("高频测试网页可能导致限流或访问受限，建议手动拉黑异常节点。")}</small><div class="actions">${button("blockCurrent", t("拉黑当前节点"), "", busy || !currentBlockKey())}${button("page4", t("避让设置"))}</div></div>`;
 }
 const catalogs = new Map();
 function sourceTitle(id) {
@@ -343,16 +509,19 @@ function chainPanel() {
       "/small" +
       ">"
     );
+  if (isFree(state.profiles.find((p) => p.id === state.active)))
+    return `<small>${t("免费节点不参与链式代理和自动恢复。")}</small>`;
   if (
     !chainDraft ||
     [chainDraft.entry, chainDraft.exit].some(
-      (h) => !state.profiles.some((p) => p.id === h.id),
+      (h) => !state.profiles.some((p) => p.id === h.id && !isFree(p)),
     )
   ) {
     chainDraft = {
       entry: {
         id:
-          state.profiles.find((p) => p.id !== state.active)?.id || state.active,
+          state.profiles.find((p) => p.id !== state.active && !isFree(p))?.id ||
+          state.active,
       },
       exit: { id: state.active, name: state.current },
     };
@@ -380,7 +549,13 @@ function chainPanel() {
         : t("正在读取节点…");
     const disabled = busy ? "disabled" : "";
     return `<div class="hop"><b>${label}</b>
-      <select aria-label="${label} · ${t("订阅")}" data-source="${key}" ${disabled}>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === hop.id ? "selected" : ""}>${esc(sourceTitle(p.id))}</option>`).join("")}</select>
+      <select aria-label="${label} · ${t("订阅")}" data-source="${key}" ${disabled}>${state.profiles
+        .filter((p) => !isFree(p))
+        .map(
+          (p) =>
+            `<option value="${esc(p.id)}" ${p.id === hop.id ? "selected" : ""}>${esc(sourceTitle(p.id))}</option>`,
+        )
+        .join("")}</select>
       <select aria-label="${label} · ${t("节点")}" data-hop="${key}" ${disabled} ${names.length ? "" : "disabled"}>${names.map((n) => `<option ${n === hop.name ? "selected" : ""} value="${esc(n)}">${esc(n)}</option>`).join("") || `<option>${empty}</option>`}</select></div>`;
   };
   const ready =
@@ -391,19 +566,94 @@ function chainPanel() {
     <div class="hops">${pick("entry", t("入口"), incoming)}<button type="button" data-act="swap" aria-label="${t("交换入口和出口")}" title="${t("交换入口和出口")}" ${busy ? "disabled" : ""}>⇄</button>${pick("exit", t("出口"), out)}</div>
     <div class="line"><small>${same ? t("请选择两个不同的独立节点，也可以跨订阅选择。") : t("本机 → 入口 → 出口 → 目标网站。沿用当前订阅的分流规则。")}${state.savedChain?.length ? t("将替换其他订阅已保存的链路。") : ""}</small>${button("chain", t("启用链路"), "primary", busy || !ready)}</div>`;
 }
+const probeReports = new Map();
+let probing = false;
+function probeNote() {
+  return `<small class="probe-note">${t("手动测整组，不切换线路。只用 HTTPS 访问 Cloudflare，不带 Cookie。")}<br>https://cp.cloudflare.com/generate_204 · ${t("仅 204 通过 · 并发 8 · 超时 3 秒")}</small>`;
+}
+function probeFailure(row) {
+  return row.timeout
+    ? t("超时")
+    : row.status
+      ? "HTTP " + row.status
+      : t("连接失败");
+}
+function probeSummary(profile) {
+  const report = probeReports.get(profile.id);
+  if (!report) return "";
+  const { passed, failed, time } = report;
+  return `<div class="probe-report"><div role="status"><strong>${t("HTTPS 通过")} ${passed.length} / ${passed.length + failed.length}</strong> · ${time}</div>
+  <div class="probe-list">${passed.map((row) => `<span>${esc(row.name)} <b>${row.ms} ms</b></span>`).join("")}</div>
+  ${failed.length ? `<details><summary>${t("未通过")} · ${failed.length}</summary><div class="probe-list">${failed.map((row) => `<span>${esc(row.name)} · ${probeFailure(row)}</span>`).join("")}</div></details>` : ""}</div>`;
+}
+async function testFree(profile) {
+  if (!isFree(profile) || profile.remote) return;
+  probing = true;
+  stopButton.textContent = t("停止测试");
+  stopButton.hidden = false;
+  progress(t("正在测试 HTTPS"));
+  try {
+    const rows = await invoke(
+      "probeFree",
+      {
+        id: profile.id,
+        skip: excludedNodes(settings, profile.id),
+        progress: ({ done, total }) => {
+          if (probing && !cancelled)
+            progress(`${t("正在测试 HTTPS")} · ${done} / ${total}`);
+        },
+      },
+      state,
+      settings,
+    );
+    if (cancelled || !rows) return toast(t("测试已停止"));
+    if (!rows.length) return toast(t("没有可测节点，已跳过被屏蔽的节点。"));
+    const report = rankProbes(rows);
+    report.time = new Date().toLocaleTimeString(locale(), { hour12: false });
+    probeReports.set(profile.id, report);
+    if (state.active === profile.id) offset = 0;
+    toast(`${t("HTTPS 通过")} ${report.passed.length} / ${rows.length}`);
+  } catch {
+    toast(t("测试未完成，请检查节点文件和内核。"));
+  } finally {
+    probing = false;
+    stopButton.hidden = true;
+    stopButton.textContent = t("停止恢复");
+  }
+}
 function nodes() {
   if (!state.active) return empty(t("暂无节点"), t("请先导入订阅。"), 2);
-  return `${switches()}<div class="panel chain" id="chainPanel">${chainPanel()}</div><div class="tools"><input id="search" placeholder="${t("筛选节点")}" aria-label="${t("筛选节点")}" value="${esc(search)}"><small>${state.nodes.length}${t(" 项")}</small></div><small>${t("切换后检测实际出口。点击下方服务名可单独屏蔽该节点，IP 屏蔽仅用于已核实的线路。")}</small><div id="grid"></div>`;
+  return `${switches()}<div class="panel chain" id="chainPanel">${chainPanel()}${freeActive() ? probeNote() : ""}</div><div class="tools"><input id="search" placeholder="${t("筛选节点")}" aria-label="${t("筛选节点")}" value="${esc(search)}"><small>${state.nodes.length}${t(" 项")}</small>${button("blacklist", t("黑名单"))}</div><small>${t("拉黑时可勾选多项策略。其他订阅的同名节点不受影响。")}</small><div id="grid"></div>`;
 }
 function grid() {
   const list = state.nodes
     .map((name, i) => ({ name, i }))
     .filter((n) => n.name.toLowerCase().includes(search.toLowerCase()));
+  const probes = freeActive() ? probeReports.get(state.active)?.byName : null;
+  if (probes)
+    list.sort(
+      (a, b) =>
+        (probes.get(a.name)?.rank ?? Infinity) -
+        (probes.get(b.name)?.rank ?? Infinity),
+    );
   const slice = list.slice(offset, offset + 32);
   $("grid").innerHTML = `<div class="pair">${slice
     .map(({ name, i }) => {
+      const probe = probes?.get(name);
       const exit = stats(name),
         geo = observations(exit),
+        key = keyFor(name),
+        listed = labels.flatMap((label, j) => {
+          const until = blockedUntil(settings, "banned" + j, key);
+          return until === null
+            ? []
+            : [
+                t(label) +
+                  " · " +
+                  (settings.filters[j] ? "" : t("策略已关闭") + " · ") +
+                  blockTime(until),
+              ];
+        }),
         blocks = reasons(exit, settings, state.active, name);
       const addr = exit
         ? geo.every(
@@ -413,13 +663,16 @@ function grid() {
           : labels
               .map(
                 (label, i) =>
-                  label + " " + (uncertainty(exit, i) || geoLabel(geo[i])),
+                  t(label) + " " + (uncertainty(exit, i) || geoLabel(geo[i])),
               )
               .join(" / ")
         : t("切换后显示出口");
-      return `<div class="panel route">
- <div class="line"><div><strong>${name === state.current ? "✓ " : ""}${esc(name)}</strong></div>${button("node" + i, t("切换"), "", busy || state.chain || !state.running || state.mode === "direct" || state.current === name)}</div>
- <p class="geo">${esc(addr)}</p><small>${esc(delays.get(name) ?? "")} ${
+      return `<div class="panel route${probe && !probe.ok ? " failed-probe" : ""}">
+ <div class="line"><div><strong>${name === state.current ? "✓ " : ""}${esc(name)}</strong></div>
+ ${button("block-" + i, listed.length ? t("已拉黑") : t("拉黑"), listed.length ? "blocked" : "", busy)}
+ ${button("node" + i, t("切换"), "", busy || state.chain || !state.running || state.mode === "direct" || state.current === name || blockedNode(settings, state.active, name))}</div>
+ ${listed.map((item) => `<small class="block-detail">${esc(item)}</small>`).join("")}
+ <p class="geo">${probe ? (probe.ok ? `<span class="probe-ok">HTTPS 204 · ${probe.row.ms} ms</span>` : probeFailure(probe.row)) : freeActive() ? t("待检测") : esc(addr)}</p><small>${esc(delays.get(name) ?? "")} ${
    exit
      ? blocks
          .map((b, j) => (b ? t(labels[j]) + " · " + b : ""))
@@ -427,8 +680,7 @@ function grid() {
          .join(" / ") || t("未触发避让规则")
      : ""
  }</small>
- <div class="actions">${labels.map((label, j) => button("ban-" + i + "-" + j, t(label), settings.banned[j].includes(keyFor(name)) ? "blocked" : "", busy)).join("")}</div>
- ${exit ? `<div class="actions">${geo.map((o, j) => (o && exit.paths?.[j] === "matched" ? button("ip-" + i + "-" + j, (settings.ips[j].includes(o.ip) ? t("解除") : t("屏蔽")) + t(labels[j]) + " IP", "", busy) : "")).join("")}</div>` : ""}</div>`;
+ ${exit ? `<div class="actions">${geo.map((o, j) => (o?.ip ? button("ip-" + i + "-" + j, t(labels[j]) + " IP", blockedUntil(settings, "ips" + j, o.ip) !== null ? "blocked" : "", busy) : "")).join("")}</div>` : ""}</div>`;
     })
     .join(
       "",
@@ -436,25 +688,201 @@ function grid() {
 }
 const empty = (title, text, i) =>
   `<div class="panel empty"><h2>${title}</h2><p>${text}</p>${button("page" + i, t("前往") + t(pages[i][0]))}</div>`;
-function profiles() {
+let showFree = false;
+let importDraft = null;
+const isFree = (p) => p?.name.startsWith("[Free] ");
+const freeActive = () =>
+  isFree(state.profiles.find((p) => p.id === state.active));
+const freeRisks = {
+  R01: "运营方未核实，可能记录来源 IP、连接目标和时间。",
+  R02: "明文流量可能被读取或修改。避免登录、支付和传输敏感信息。",
+  R03: "协议或加密方式不支持",
+  R04: "非公网 IPv4、域名或端口无效",
+  R05: "密码缺失或格式异常",
+  R06: "含插件或额外配置",
+  R07: "地址和端口重复",
+  R08: "多人共用出口 IP，可能触发验证或限流。请勿登录重要账号。",
+};
+function guardNote() {
+  return state.httpGuard === false
+    ? `<small class="bad">${t("拦截已关闭。节点可读取或篡改明文 HTTP。")}</small>`
+    : `<small>${t("仅放行以 TLS 握手开始的 TCP 连接。明文 HTTP、SSH 等会在本机断开，不解密 HTTPS。")}</small>`;
+}
+function freeSources() {
+  const origins = [
+    "公开聚合。脚本从论坛、公开频道和 GitHub 仓库收集并重复转载节点。",
+    "推广或试用。服务商可能提供限时线路，试用节点也可能被转发。",
+    "个人分享。有人用云服务免费额度搭建，额度耗尽就可能失效。",
+    "误公开。部分节点可能因配置错误而暴露，公开可见不代表获准使用。",
+    "恶意节点。运营方可能收集连接记录或篡改明文内容。",
+  ];
+  return `<details class="free-sources"><summary>${t("免费节点从哪里来？")}</summary>
+    <p>${t("Silkite 从本地文件导入，不自动抓取或测速。以下是可能的来源，无法逐个确认运营方或授权。")}</p>
+    <ul>${origins.map((line) => `<li>${t(line)}</li>`).join("")}</ul>
+    <p><b>R01</b> ${t(freeRisks.R01)}</p><p><b>R02</b> ${t(freeRisks.R02)}</p>
+  </details>`;
+}
+async function loadFreeCatalog() {
+  if (settings.freeCatalogV1) return;
+  const report = await invoke("inspectFree", { input: null }, state, settings);
+  if (!report?.count) return;
+  const name = "Community · " + report.count;
+  if (!state.profiles.some((p) => p.name === "[Free] " + name))
+    await act("saveFree", { name, input: report.input }, t("仅保存"));
+  settings.freeCatalogV1 = state.profiles.find(
+    (p) => p.name === "[Free] " + name,
+  )?.id;
+  save();
+}
+function freeDialog(profile, files) {
+  const dialog = $("freeDialog");
+  const activate = !!profile;
+  const risks = ["R01", "R02", "R08"]
+    .map((code) => `<p><b>${code}</b> ${t(freeRisks[code])}</p>`)
+    .join("");
+  dialog.innerHTML = `<h2 id="freeTitle">${t("免费节点")} · ${t("高风险")}</h2>
+    <div class="free-risks">${risks}${guardNote()}</div>
+    ${
+      activate
+        ? `<strong>${esc(profile.name)}</strong><p>${t("使用后，共用代理的应用也可能经过这些节点。")}</p>`
+        : `<label class="dropzone"><strong>${t("选择免费节点文件")}</strong><small>YAML / JSON · 1 MiB · Shadowsocks AEAD · IPv4</small><input type="file" id="freeFile" accept=".yaml,.yml,.json"></label>
+    <div id="freeReport" role="status"></div>`
+    }
+    <div class="actions">${button("freeCancel", t("取消"))}${button("freeAccept", activate ? t("确认使用") : t("仅保存"), activate ? "danger" : "primary", !activate)}</div>`;
+  let pending,
+    revision = 0;
+  const accept = dialog.querySelector('[data-act="freeAccept"]');
+  dialog.onclose = () => {
+    revision++;
+    pending = null;
+    dialog.replaceChildren();
+  };
+  dialog.querySelector('[data-act="freeCancel"]').onclick = () =>
+    dialog.close();
+  async function inspect(files) {
+    const ticket = ++revision;
+    pending = null;
+    accept.disabled = true;
+    const report = $("freeReport");
+    report.textContent = t("正在读取订阅文件");
+    try {
+      if (files.length !== 1 || files[0].size > 1048576) throw Error();
+      const file = await readProfile(files);
+      const result = await invoke(
+        "inspectFree",
+        { input: file.input },
+        state,
+        settings,
+      );
+      if (ticket !== revision || !dialog.open) return;
+
+      const details = Object.keys(freeRisks)
+        .map((code) => {
+          const items = result.issues.filter((x) => x.code === code);
+          if (!items.length) return "";
+          return `<details><summary>${code} · ${t(freeRisks[code])} (${items.length})</summary><small>${items.map((x) => "#" + x.row).join(" · ")}</small></details>`;
+        })
+        .join("");
+      report.innerHTML = `<strong>${esc(file.name)}</strong><p>${t("可导入")} ${result.count} · ${t("已跳过")} ${result.issues.length}</p>${details}<small>${t("只保存节点，丢弃原文件的规则、DNS 和其他设置。")}</small>`;
+      if (result.count) {
+        pending = { name: file.name, input: result.input };
+        accept.disabled = false;
+      }
+    } catch {
+      if (ticket === revision)
+        report.textContent = t(
+          "请选择含 1 至 2000 个节点的 YAML 或 JSON 文件，最大 1 MiB。",
+        );
+    }
+  }
+  if (!activate) $("freeFile").onchange = (e) => inspect(e.target.files);
+  accept.onclick = () => {
+    if (busy || (!activate && !pending)) return;
+    if (activate) {
+      dialog.close();
+      const index = state.profiles.findIndex((p) => p.id === profile.id);
+      if (index >= 0) executeAction("profile" + index);
+      return;
+    }
+    const data = pending;
+    accept.disabled = true;
+    dialog.close();
+    run(async () => {
+      await act("saveFree", data, t("仅保存"));
+      toast(t("已保存到免费节点集，请手动启用。"));
+    });
+  };
+  dialog.showModal();
+  if (files) inspect(files);
+}
+function regularImport() {
   return `<form class="panel" id="import"><h3>${t("添加订阅")}</h3><label class="dropzone" id="dropzone"><strong>${t("拖入 YAML 文件，或点击选择")}</strong><small id="filename">${t(".yaml / .yml / .json · 最大 8 MiB")}</small><input id="file" type="file" aria-label="${t("选择配置文件")}" accept=".yaml,.yml,.json"></label><input name="name" required maxlength="48" placeholder="${t("订阅名称")}" aria-label="${t("订阅名称")}">
  <textarea name="input" spellcheck="false" required placeholder="${t("https://… 或包含 proxies 的 YAML / JSON")}" aria-label="${t("订阅内容")}"></textarea>
- <div class="line"><small>${t("保留原订阅规则、代理组与 DNS 设置。请只导入可信配置。")}</small><button class="primary" ${busy ? "disabled" : ""}>${t("导入订阅")}</button></div></form>
- ${
-   state.profiles.length
-     ? '<div class="panel">' +
-       state.profiles
-         .map(
-           (
-             p,
-             i,
-           ) => `<div class="line"><div><h3>${esc(p.name)}</h3><small>${p.remote ? t("远程") : t("本地")} ${settings.backup === p.id ? t(" · 备用") : ""}</small></div>
- <div class="actions">${button("profile" + i, p.id === state.active ? t("当前使用") : t("使用"), "", busy || p.id === state.active)}${p.remote ? button("refresh" + i, t("刷新"), "", busy) : ""}${button("delete" + i, t("移除"), "danger", busy || p.id === state.active)}</div></div>`,
-         )
-         .join("") +
-       "</div>"
-     : ""
- }`;
+ <div class="line"><small>${t("保留原订阅规则、代理组与 DNS 设置。请只导入可信配置。")}</small><button class="primary" ${busy ? "disabled" : ""}>${t("导入订阅")}</button></div></form>`;
+}
+function profiles() {
+  const freeCount = state.profiles.filter(isFree).length;
+  const tabs = `<div class="profile-tabs" role="group" aria-label="${t("订阅管理")}">
+    <button type="button" data-act="regularTab" aria-pressed="${!showFree}" ${busy ? "disabled" : ""}>${t("普通订阅")} <span>${state.profiles.length - freeCount}</span></button>
+    <button type="button" data-act="freeTab" aria-pressed="${showFree}" ${busy ? "disabled" : ""}>${t("免费节点集")} <span>${freeCount}</span></button>
+  </div>`;
+  const header = showFree
+    ? `<div class="panel free-header">
+    <div class="line"><h3>${t("免费节点集")}</h3>${button("freeOpen", t("导入免费节点"), "primary", busy)}</div>
+    <div class="filter free-guard">${toggle("httpGuard", t("拦截明文 HTTP"), state.httpGuard !== false)}${guardNote()}</div>
+    <p><b class="bad">R08 · ${t("高风险")}</b> · ${t(freeRisks.R08)}</p>
+    <small>${t("免费节点不参与链式代理和自动恢复。")}</small>
+    ${probeNote()}
+    ${freeSources()}
+    <small>${t("拖入 YAML 文件，或点击选择")} · JSON / YAML · 1 MiB</small>
+  </div>`
+    : regularImport();
+  // Actions reference the complete profile list, including hidden entries.
+  const rows = state.profiles
+    .map((p, i) => {
+      if (isFree(p) !== showFree) return "";
+      const active = p.id === state.active;
+      const title = showFree ? p.name.slice("[Free] ".length) : p.name;
+      const detail = showFree
+        ? p.id === settings.freeCatalogV1
+          ? t("本机缓存的公开合集 · 原始链接和运营方未核实")
+          : t("本地导入 · 运营方未核实")
+        : (p.remote ? t("远程") : t("本地")) +
+          (settings.backup === p.id ? t(" · 备用") : "");
+      return `<div class="line${showFree ? " probe-set" : ""}"><div><h3>${esc(title)}</h3><small>${detail}</small></div>
+      <div class="actions">${showFree && !p.remote ? button("probe-" + i, t("手动测活"), "probe-action", busy) : ""}${button("profile" + i, active ? t("当前使用") : t("使用"), "", busy || active)}${p.remote && !showFree ? button("refresh" + i, t("刷新"), "", busy) : ""}${button("delete" + i, t("移除"), "danger", busy || active)}</div>${showFree ? probeSummary(p) : ""}</div>`;
+    })
+    .join("");
+  return (
+    tabs +
+    header +
+    (rows
+      ? `<div class="panel">${rows}</div>`
+      : showFree
+        ? `<small class="free-empty">${t("暂无免费节点")}</small>`
+        : "")
+  );
+}
+function switchProfiles(free) {
+  if (showFree === free) return;
+  if (free) {
+    const form = $("import");
+    importDraft = {
+      name: form.querySelector('[name="name"]').value,
+      input: form.querySelector('[name="input"]').value,
+      filename: $("filename").textContent,
+    };
+  }
+  showFree = free;
+  draw();
+  if (!free && importDraft) {
+    const form = $("import");
+    form.querySelector('[name="name"]').value = importDraft.name;
+    form.querySelector('[name="input"]').value = importDraft.input;
+    $("filename").textContent = importDraft.filename;
+    importDraft = null;
+  }
+  document.querySelector(".profile-tabs [aria-pressed=true]")?.focus();
 }
 function amount(key, label, unit) {
   const [min, max] = limits[key];
@@ -567,6 +995,180 @@ async function manualTunnel() {
   draw();
   await monitor();
 }
+function profileRules() {
+  return (state.ruleSets || []).filter((r) => r.profile === state.active);
+}
+function ruleTargets() {
+  return [
+    "DIRECT",
+    "REJECT",
+    ...(state.groups || []).filter((g) => !g.includes(",") && g !== "GLOBAL"),
+  ];
+}
+function rulesPage() {
+  if (freeActive())
+    return empty(
+      t("规则集"),
+      t("免费节点固定使用规则模式，不应用自定义分流。"),
+      2,
+    );
+  if (!state.active) return empty(t("规则集"), t("请先导入订阅。"), 2);
+  const rows = profileRules();
+  const targets = ruleTargets();
+  return `<div class="panel rules">
+    <div class="line"><div><h3>${esc(sourceTitle(state.active))}</h3><small>${t("规则模式下从上到下匹配，优先于订阅规则。")}</small></div>${button("rule-new", t("添加规则集"), "primary", busy)}</div>
+    ${state.mode !== "rule" ? `<p class="warn">${t("请切换到规则模式使分流生效。")}</p>` : ""}
+    ${rows
+      .map(
+        (
+          r,
+          i,
+        ) => `<div class="line"><div><h3>${esc(r.name)}</h3><small>${esc(r.behavior)} · ${esc(r.format)} → ${esc(r.target)}</small>${!targets.includes(r.target) ? `<p class="warn">${t("请核对目标代理组")}</p>` : ""}</div>
+    <div class="actions">${button("rule-up-" + i, "↑", "", busy || i === 0)}${button("rule-down-" + i, "↓", "", busy || i === rows.length - 1)}${button("rule-edit-" + i, t("编辑"), "", busy)}${button("rule-delete-" + i, t("移除"), "danger", busy)}
+    <input type="checkbox" data-key="rule-${i}" aria-label="${esc(r.name)}" ${r.enabled ? "checked" : ""} ${busy ? "disabled" : ""}></div></div>`,
+      )
+      .join("")}
+    </div>`;
+}
+function ruleEditor(item) {
+  const dialog = $("ruleDialog");
+  const options = (values, selected) =>
+    values
+      .map(
+        (v) =>
+          `<option value="${esc(v)}" ${selected === v ? "selected" : ""}>${esc(v)}</option>`,
+      )
+      .join("");
+  dialog.innerHTML = `<form id="ruleForm"><h2>${t("规则集")}</h2>
+  <input required name="name" maxlength="64" placeholder="${t("名称")}" value="${esc(item?.name)}">
+  <div class="tools">${[
+    ["behavior", t("类型"), ["domain", "ipcidr", "classical"]],
+    ["format", t("格式"), ["inline", "yaml", "text", "mrs"]],
+    ["target", t("目标"), ruleTargets()],
+  ]
+    .map(
+      ([key, label, values]) =>
+        `<label>${label}<select name="${key}">${options(values, item?.[key] ?? (key === "target" ? state.group : ""))}</select></label>`,
+    )
+    .join("")}</div>
+  <small>${t("inline 每行一条或粘贴 YAML payload。其他格式填写 HTTPS 地址，每天更新。")}</small>
+  <textarea name="source" required maxlength="1048576" spellcheck="false" placeholder="+.example.org">${esc(item?.source)}</textarea>
+  <input type="file" accept=".yaml,.yml,.txt,.list">
+  <p class="bad" role="alert"></p>
+  <div class="actions">${button("rule-cancel", t("取消"))}<button class="primary">${t("保存")}</button></div></form>`;
+  const form = $("ruleForm");
+  if (item && !ruleTargets().includes(item.target)) {
+    form.elements.target.prepend(
+      new Option(t("请核对目标代理组"), "", true, true),
+    );
+    form.elements.target.value = "";
+    form.elements.target.required = true;
+  }
+  form.dataset.profile = state.active;
+  form.dataset.id = item?.id || "";
+  form.querySelector("input[type=file]").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 1048576) throw Error(t("文件超过 1 MiB"));
+      form.elements.source.value = await file.text();
+      form.elements.format.value = "inline";
+      if (!form.elements.name.value)
+        form.elements.name.value = file.name.slice(0, 64);
+      form.querySelector("[role=alert]").textContent = "";
+    } catch (error) {
+      form.querySelector("[role=alert]").textContent = String(error);
+    }
+  };
+  dialog.showModal();
+}
+function saveRules(rows) {
+  const profile = state.active;
+  const saved = state.ruleSets || [];
+  const sets = saved.filter((r) => r.profile !== profile).concat(rows);
+  return run(async () => {
+    progress(t("正在应用规则集"));
+    try {
+      await invoke("rules", { sets }, state, settings);
+    } catch (error) {
+      if ($("ruleDialog").open)
+        $("ruleForm").querySelector("[role=alert]").textContent = String(error);
+      throw error;
+    }
+    $("ruleDialog").close();
+    state.ruleSets = sets;
+    measured.clear();
+    history.forEach((h) => h.splice(0));
+    await act("state");
+    if (connected(state)) await monitor();
+  });
+}
+function submitRule(form, data) {
+  const rows = profileRules();
+  const index = rows.findIndex((r) => r.id === form.dataset.id);
+  const warn = (msg) =>
+    (form.querySelector("[role=alert]").textContent = t(msg));
+  if (form.dataset.profile !== state.active || (form.dataset.id && index < 0))
+    return warn("订阅或代理组已改变");
+  data.name = data.name.trim();
+  data.source = data.source.trim();
+  if (!data.source || !data.name || !ruleTargets().includes(data.target))
+    return warn("请检查名称、来源和目标");
+  if (data.format !== "inline") {
+    let url;
+    try {
+      url = new URL(data.source);
+    } catch {
+      return warn("请输入单个 HTTPS 链接");
+    }
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      /\s/.test(data.source)
+    )
+      return warn("请输入单个 HTTPS 链接");
+    if (data.format === "mrs" && data.behavior === "classical")
+      return warn("MRS 仅支持 domain 和 ipcidr");
+    data.source = url.href;
+  }
+  const rule = {
+    ...data,
+    profile: state.active,
+    enabled: rows[index]?.enabled ?? true,
+    id: form.dataset.id || crypto.randomUUID(),
+  };
+  if (index < 0) rows.push(rule);
+  else rows[index] = rule;
+  return saveRules(rows);
+}
+function ruleAction(id) {
+  const [, action, key] = id.split("-");
+  if (action === "dismiss") return $("ruleRemove").close();
+  if (action === "cancel") return $("ruleDialog").close();
+  if (action === "new") return ruleEditor();
+  const rows = profileRules(),
+    i = Number(key);
+  if (!rows[i]) return;
+  if (action === "edit") return ruleEditor(rows[i]);
+  if (action === "delete") {
+    const dialog = $("ruleRemove"),
+      profile = state.active;
+    dialog.querySelector("p").textContent = rows[i].name;
+    dialog.querySelector(".danger").onclick = () => {
+      if (busy) return;
+      dialog.close();
+      if (profile === state.active)
+        saveRules(profileRules().filter((r) => r.id !== rows[i].id));
+    };
+    return dialog.showModal();
+  }
+  const j = i + (action === "up" ? -1 : 1);
+  if (!rows[j]) return;
+  [rows[i], rows[j]] = [rows[j], rows[i]];
+  return saveRules(rows);
+}
+
 function preferences() {
   return `<div class="panel"><div class="line"><label for="language">${t("语言")}</label>
  <select id="language" data-key="language" ${busy ? "disabled" : ""}><option value="">${t("跟随系统")}</option>${Object.entries(
@@ -580,10 +1182,17 @@ function preferences() {
  <div class="panel" id="service-panel">${servicePanel()}</div>
  <div class="panel"><div class="line"><div><h3>${t("运行模式和代理组")}</h3><p>${t("恢复时使用选中的手动代理组。请确认订阅规则经过该组。")}</p></div></div>${switches()}
  <div class="line"><div><h3>${t("自动恢复")}</h3><p>${t("连接或配置变更后立即检测，连接期间每分钟复查。连续两次异常才会修复，定时修复间隔至少 10 分钟。关闭后，配置变更仍会检测。")}</p></div>${toggle("auto", "", settings.auto)}</div>
- <div class="line"><div><h3>${t("备用订阅")}</h3><p>${t("先尝试三个节点，再开 TUN，最后切换订阅。")}</p></div><select aria-label="${t("备用订阅")}" data-key="backup" ${busy ? "disabled" : ""}><option value="">${t("跳过")}</option>${state.profiles.map((p) => `<option value="${esc(p.id)}" ${settings.backup === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+ <div class="line"><div><h3>${t("备用订阅")}</h3><p>${t("先尝试三个节点，再开 TUN，最后切换订阅。")}</p></div><select aria-label="${t("备用订阅")}" data-key="backup" ${busy ? "disabled" : ""}><option value="">${t("跳过")}</option>${state.profiles
+   .filter((p) => !isFree(p))
+   .map(
+     (p) =>
+       `<option value="${esc(p.id)}" ${settings.backup === p.id ? "selected" : ""}>${esc(p.name)}</option>`,
+   )
+   .join("")}</select></div>
  </div>
  ${clientOptions()}
- <div class="panel"><h3>${t("智能避让受限出口")}</h3><p>${t("每项服务单独比对实测出口 IP 所在地区与官方支持地区。线路不一致或出口未知时，跳过 IP 和地区判断。节点名称不参与地区判断。")}</p><p>${t("Antigravity 还会在本机核对最近的客户端地区错误。确认同线路后优先采用服务端的拒绝结果，自动选点避开该节点 15 分钟。仅连通表示未验证模型调用。")}</p><p>${t("你可以在「节点」中额外屏蔽节点或 IP。关闭某项避让会保留它的名单。Gemini 网页版按个人账号判断，关闭避让后只显示检测结果。")}</p>${manageLists()}</div>
+ ${manageLists()}
+ <div class="panel"><h3>${t("智能避让受限出口")}</h3><p>${t("每项服务单独比对实测出口 IP 所在地区与官方支持地区。线路不一致或出口未知时，跳过 IP 和地区判断。节点名称不参与地区判断。")}</p><p>${t("Antigravity 还会在本机核对最近的客户端地区错误。确认同线路后优先采用服务端的拒绝结果，自动选点避开该节点 15 分钟。仅连通表示未验证模型调用。")}</p><p>${t("你可以在「节点」中额外屏蔽节点或 IP。关闭某项避让会保留它的名单。Gemini 网页版按个人账号判断，关闭避让后只显示检测结果。")}</p></div>
  <div class="panel"><h3>Silkite 1.0.0 · Clash Verge Rev 2.6.0</h3><p>${t("关闭窗口后保留托盘。完全退出请使用托盘菜单。共用原版订阅、网络设置与后台服务。断开时关闭 TUN 和系统代理，保留本地端口。")}</p></div>`;
 }
 function records() {
@@ -599,12 +1208,20 @@ function records() {
     : empty(t("暂无记录"), t("本次运行的最近 80 条记录仅保存在内存中。"), 0);
 }
 function draw() {
+  $("ruleRemove").querySelector("h2").textContent = t("移除规则集？");
+  $("ruleRemove").querySelector(".danger").textContent = t("确认移除");
+  $("ruleRemove").querySelector("button").textContent = t("取消");
   $("title").textContent = t(pages[page][0]);
   $("kicker").textContent = t(pages[page][1]);
-  $("nav").innerHTML = pages
-    .map(([name, , path], i) =>
-      button("page" + i, icon(path) + t(name), i === page ? "active" : ""),
-    )
+  $("nav").innerHTML = [0, 1, 2, 5, 3, 4]
+    .map((i) => {
+      const [name, , path] = pages[i];
+      return button(
+        "page" + i,
+        icon(path) + t(name),
+        i === page ? "active" : "",
+      );
+    })
     .join("");
   $("version").textContent = state.version
     ? "Mihomo " + state.version
@@ -615,11 +1232,25 @@ function draw() {
     page === 0 && connected(state)
       ? `<div class="rates"><span aria-label="${t("下载速率")}"><b>↓</b> <span id="down">—</span></span><span aria-label="${t("上传速率")}"><b>↑</b> <span id="up">—</span></span></div>`
       : page === 1 && state.active
-        ? button("speed", t("本页测速"), "primary", !state.running)
+        ? freeActive()
+          ? button(
+              "probe-" + state.profiles.findIndex((p) => p.id === state.active),
+              t("手动测活"),
+              "primary",
+              busy,
+            )
+          : button("speed", t("本页测速"), "primary", !state.running)
         : page === 3
           ? button("clear", t("清空记录"))
           : "";
-  $("view").innerHTML = [home, nodes, profiles, records, preferences][page]();
+  $("view").innerHTML = [
+    home,
+    nodes,
+    profiles,
+    records,
+    preferences,
+    rulesPage,
+  ][page]();
   syncVisibility();
   if ($("grid")) grid();
 }
@@ -715,11 +1346,16 @@ function updateState(data) {
       offset = 0;
     }
   }
+  if (isFree(data.profiles.find((p) => p.id === settings.backup))) {
+    settings.backup = "";
+    save();
+  }
   state = data;
 }
 async function check() {
   const { results: responses, exit } = await act("check");
   exit.routes = responses.map((r) => r.route);
+
   agentRoutes.observe(state.active, exit);
   measured.set(keyFor(state.current), exit);
   const results = applyPolicy(
@@ -766,6 +1402,10 @@ $("cancel").onclick = cancel;
 $("warning").oncancel = cancel;
 async function monitor(samples, periodic = false) {
   pendingEdit = false;
+  if (isFree(state.profiles.find((p) => p.id === state.active))) {
+    guard.reset();
+    return;
+  }
   if (!periodic || !connected(state) || state.chain || !settings.auto)
     guard.reset();
   if (!state.running) return;
@@ -874,6 +1514,13 @@ document.addEventListener("click", (event) => {
   if (!id) return;
   if (id === "joke") return $("joke").showModal();
   if (id.startsWith("page")) return nav(Number(id.slice(4)));
+  if (id === "stop" && probing) {
+    cancelled = true;
+    stopButton.hidden = true;
+    return invoke("stopProbe", {}, state, settings).catch(() =>
+      toast(t("停止测试失败")),
+    );
+  }
   if (id === "stop") return cancel();
   if (id === "clear") {
     events.length = 0;
@@ -894,36 +1541,55 @@ document.addEventListener("click", (event) => {
       if (action !== "refresh" && (await askService(action, runtime)))
         await manageService(action);
     });
+  if (id.startsWith("rule-")) return ruleAction(id);
   if (id === "swap" && chainDraft) {
     chainDraft = { entry: chainDraft.exit, exit: chainDraft.entry };
     draw();
     return;
   }
-  if (id.startsWith("allow-")) {
-    const [, k, i, index] = id.split("-");
-    settings[k][i].splice(Number(index), 1);
-    save();
-    recalc();
-    draw();
-    schedule(true);
+  if (id === "freeTab" || id === "regularTab")
+    return switchProfiles(id === "freeTab");
+  if (id.startsWith("probe-")) {
+    const profile = state.profiles[Number(id.slice(6))];
+    return run(() => testFree(profile), { refreshOnError: false });
+  }
+  if (id === "freeOpen") return freeDialog();
+  if (id === "freeCancel" || id === "freeAccept") return;
+  if (id.startsWith("profile")) {
+    const profile = state.profiles[Number(id.slice(7))];
+    if (isFree(profile)) return freeDialog(profile);
+  }
+  if (id === "blockCurrent") {
+    const key = currentBlockKey();
+    if (key) blockEditor("banned", key, undefined, t("拉黑当前节点"));
     return;
   }
-  if (id.startsWith("ban-") || id.startsWith("ip-")) {
-    const [type, n, i] = id.split("-");
-    const name = state.nodes[n],
-      v = type === "ban" ? keyFor(name) : observations(stats(name))[i]?.ip;
-    if (!v) return;
-    const list = type === "ban" ? settings.banned[i] : settings.ips[i];
-    if (list.includes(v)) list.splice(list.indexOf(v), 1);
-    else list.push(v);
-    save();
-    recalc();
-    draw();
-    schedule(true);
-    toast(
-      t(labels[i]) + (list.includes(v) ? t(" 已加入黑名单") : t(" 已解除屏蔽")),
-    );
+  if (id === "blacklist") {
+    nav(4);
+    $("blacklist").scrollIntoView({ block: "start" });
     return;
+  }
+  if (id.startsWith("editBlock-") || id.startsWith("clearBlock-")) {
+    const item = listedBlocks[id.split("-")[1]];
+    if (!item) return;
+    if (id.startsWith("editBlock-"))
+      return blockEditor(
+        item.scope.slice(0, -1),
+        item.key,
+        Number(item.scope.slice(-1)),
+      );
+    return changeBlock([item.scope], item.key, null);
+  }
+  if (id.startsWith("block-") || id.startsWith("ip-")) {
+    const [type, n, i] = id.split("-");
+    const name = state.nodes[n];
+    if (!name) return;
+    if (type === "ip") {
+      const ip = observations(stats(name))[i]?.ip;
+      if (ip) blockEditor("ips", ip, Number(i));
+      return;
+    }
+    return blockEditor("banned", keyFor(name));
   }
   if (
     id === "power" &&
@@ -942,6 +1608,9 @@ document.addEventListener("click", (event) => {
     $("remove").showModal();
     return;
   }
+  executeAction(id);
+});
+function executeAction(id) {
   run(async () => {
     if (id === "chain" && chainDraft) {
       const samples = await enableChain(
@@ -953,7 +1622,7 @@ document.addEventListener("click", (event) => {
       log(t("已启用链式代理 · ") + chainTitle(state.chain));
       await monitor(samples);
     } else if (id === "unchain") {
-      await disableChain({ current: () => state, act });
+      await disableChain({ current: () => state, act }, settings);
       log(t("已关闭链式代理"));
       await monitor();
     } else if (id === "power") {
@@ -979,9 +1648,10 @@ document.addEventListener("click", (event) => {
     } else if (id.startsWith("node")) {
       const name = state.nodes[Number(id.slice(4))],
         previous = state.current;
-      if (reasons(null, settings, state.active, name).some(Boolean))
+      if (blockedNode(settings, state.active, name))
         throw Error(t("节点已屏蔽，请先在避让设置中解除"));
       await act("node", { name });
+      if (isFree(state.profiles.find((p) => p.id === state.active))) return;
       let accepted = false;
       try {
         const pair = await check();
@@ -1008,7 +1678,11 @@ document.addEventListener("click", (event) => {
       const names = state.nodes
         .filter((n) => n.toLowerCase().includes(search.toLowerCase()))
         .slice(offset, offset + 32)
-        .filter((name) => state.sources.has(name));
+        .filter(
+          (name) =>
+            state.sources.has(name) &&
+            !blockedNode(settings, state.active, name),
+        );
       for (let i = 0; i < names.length; i += 8) {
         for (const item of await act(
           "measure",
@@ -1023,11 +1697,12 @@ document.addEventListener("click", (event) => {
     } else if (id === "remove") {
       $("remove").close();
       await act("delete", { id: pendingDelete });
+      probeReports.delete(pendingDelete);
       if (settings.backup === pendingDelete) {
         settings.backup = "";
         save();
       }
-      await monitor();
+      if (!showFree) await monitor();
     } else if (id.startsWith("profile") || id.startsWith("refresh")) {
       const p = state.profiles[Number(id.slice(7))];
       const old = state.active;
@@ -1043,6 +1718,7 @@ document.addEventListener("click", (event) => {
         await act("state");
       }
       let pair;
+      if (isFree(p)) return;
       if (state.active === p.id) {
         try {
           if (!state.running) throw Error(t("订阅切换后内核未就绪"));
@@ -1062,7 +1738,7 @@ document.addEventListener("click", (event) => {
       await monitor(pair);
     }
   });
-});
+}
 document.addEventListener("input", (e) => {
   if (e.target.id === "search") {
     search = e.target.value;
@@ -1093,6 +1769,19 @@ document.addEventListener("change", (e) => {
   if (busy) {
     if (el.type === "checkbox") el.checked = !el.checked;
     return toast(t("请等待检测结束"));
+  }
+  if (key === "httpGuard") {
+    const on = el.checked;
+    return run(async () => {
+      await act("httpGuard", { on }, t("拦截明文 HTTP"));
+      if (state.httpGuard !== on) throw Error(t("设置未生效"));
+    });
+  }
+  if (key.startsWith("rule-")) {
+    const rows = profileRules(),
+      index = Number(key.slice(5));
+    rows[index] = { ...rows[index], enabled: el.checked };
+    return saveRules(rows);
   }
   if (key === "language") {
     settings.language = el.value;
@@ -1179,6 +1868,7 @@ document.addEventListener("submit", async (e) => {
   if (busy) return toast(t("当前操作尚未完成"));
   const form = e.target,
     data = Object.fromEntries(new FormData(form));
+  if (form.id === "ruleForm") return submitRule(form, data);
   await run(async () => {
     await act("import", data);
     log(t("订阅导入完成"));
@@ -1216,7 +1906,28 @@ document.addEventListener("dragleave", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   document.body.classList.remove("drag");
+  if ($("freeDialog").open) {
+    const field = $("freeFile");
+    if (field && e.dataTransfer.files.length) {
+      field.files = e.dataTransfer.files;
+      field.dispatchEvent(new Event("change"));
+    }
+    return;
+  }
+  if ($("ruleDialog").open && e.dataTransfer.files.length) {
+    const field = $("ruleForm").querySelector("input[type=file]");
+    field.files = e.dataTransfer.files;
+    return field.dispatchEvent(new Event("change"));
+  }
+  if (page === 2 && showFree && e.dataTransfer.files.length) {
+    if (!busy && !$("remove").open) freeDialog(null, e.dataTransfer.files);
+    return;
+  }
   if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files);
+});
+refreshBlocks();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshBlocks();
 });
 await run(async () => {
   for (let retry = 0; retry < 5; retry++) {
@@ -1226,6 +1937,9 @@ await run(async () => {
     progress(t("正在等待内核就绪"));
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
+  await loadFreeCatalog().catch(() =>
+    toast(t("免费节点缓存读取失败，请手动导入。")),
+  );
   if (state.running && state.active) {
     draw();
     await monitor();
@@ -1238,7 +1952,15 @@ function schedule(edit = false) {
   pendingEdit ||= edit;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
-    if (busy || $("remove").open) return schedule();
+    if (
+      busy ||
+      $("freeDialog").open ||
+      $("blockDialog").open ||
+      $("remove").open ||
+      $("ruleDialog").open ||
+      $("ruleRemove").open
+    )
+      return schedule();
     const previous = state;
     let current;
     try {
@@ -1248,7 +1970,14 @@ function schedule(edit = false) {
       pendingEdit = false;
       return;
     }
-    if (busy || state !== previous || $("remove").open) return schedule();
+    if (
+      busy ||
+      state !== previous ||
+      $("remove").open ||
+      $("freeDialog").open ||
+      $("blockDialog").open
+    )
+      return schedule();
     const changed = connectionChanged(previous, current);
     if (
       !pendingEdit &&
@@ -1298,9 +2027,14 @@ window.addEventListener("focus", () => {
 setInterval(() => {
   if (
     !busy &&
+    !$("freeDialog").open &&
+    !$("blockDialog").open &&
     !$("remove").open &&
+    !$("ruleDialog").open &&
+    !$("ruleRemove").open &&
     !pendingEdit &&
     settings.auto &&
+    !isFree(state.profiles.find((p) => p.id === state.active)) &&
     connected(state)
   )
     run(async () => {

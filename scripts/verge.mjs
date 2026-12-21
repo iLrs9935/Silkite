@@ -51,9 +51,12 @@ copyFileSync(
 );
 for (const file of [
   "local_profile.rs",
+  "free_guard.rs",
+  "free_probe.rs",
   "net_clients.rs",
   "net_check.rs",
   "net_chain.rs",
+  "net_rules.rs",
   "reopen.sh",
   "reopen.ps1",
 ]) {
